@@ -518,21 +518,24 @@ export default function ServicePage() {
         </div>
       </section>
 
-      {/* Sticky pill tabs — white bg */}
-      <div id="service-tabs" className="sticky top-16 z-40 bg-white border-b border-slate-200/80 shadow-sm">
-        <div className="max-w-5xl mx-auto px-4 sm:px-6 py-2.5 flex justify-center">
-          <div className="inline-flex bg-slate-100 rounded-full p-1 gap-1 overflow-x-auto max-w-full">
+      {/* Modern Sleek Tab Selector — blends smoothly with dark aesthetic & sticky top */}
+      <div id="service-tabs" className="sticky top-16 z-40 bg-slate-950/90 backdrop-blur-md border-b border-white/10 shadow-lg shadow-black/20">
+        <div className="max-w-4xl mx-auto px-3 sm:px-6 py-2.5 flex justify-center">
+          <div className="flex items-center bg-white/[0.07] border border-white/10 rounded-2xl sm:rounded-full p-1 gap-1 max-w-full overflow-x-auto no-scrollbar scroll-smooth">
             {TABS.map(t => {
               const Icon = t.icon;
               const active = activeTab === t.id;
               return (
-                <button key={t.id} onClick={() => handleTab(t.id)}
-                  className={`flex-shrink-0 flex items-center gap-1.5 px-4 py-2 rounded-full text-sm font-semibold transition-all duration-200 whitespace-nowrap ${
+                <button
+                  key={t.id}
+                  onClick={() => handleTab(t.id)}
+                  className={`flex-shrink-0 flex items-center justify-center gap-1.5 sm:gap-2 px-3.5 sm:px-5 py-2 rounded-xl sm:rounded-full text-xs sm:text-sm font-semibold transition-all duration-200 cursor-pointer select-none ${
                     active
-                      ? 'bg-white text-slate-900 shadow-sm'
-                      : 'text-slate-500 hover:text-slate-700'
-                  }`}>
-                  <Icon size={14} className={active ? t.color : 'opacity-60'} />
+                      ? 'bg-white text-slate-950 shadow-md shadow-black/20 scale-[1.02]'
+                      : 'text-slate-300 hover:text-white hover:bg-white/[0.08] active:scale-95'
+                  }`}
+                >
+                  <Icon size={15} className={active ? 'text-blue-600' : 'text-slate-400 opacity-80'} strokeWidth={2.2} />
                   <span>{t.label}</span>
                 </button>
               );
@@ -549,17 +552,21 @@ export default function ServicePage() {
             {activeTab === 'adult' && (
               <motion.div key="adult" initial={{ opacity: 0 }} animate={{ opacity: 1 }} exit={{ opacity: 0 }} transition={{ duration: 0.2 }}
                 className="flex flex-col md:flex-row gap-5 md:min-h-[520px]">
-                <div className="md:w-44 flex-shrink-0 md:border-r border-white/6 md:pr-3 md:space-y-0.5 md:pt-1 flex md:block gap-2 overflow-x-auto pb-2 md:pb-0 -mx-1 px-1 md:mx-0 md:px-0">
+                <div className="md:w-44 flex-shrink-0 md:border-r border-white/10 md:pr-3 md:space-y-1 md:pt-1 flex md:block gap-2 overflow-x-auto pb-2 md:pb-0 -mx-1 px-1 md:mx-0 md:px-0 no-scrollbar">
                   {ADULT.map(m => {
                     const active = selected?.id === m.id;
                     return (
                       <button key={m.id} onClick={() => setSelected(m)}
-                        className={`flex-shrink-0 md:w-full whitespace-nowrap text-left px-3 py-2.5 rounded-xl text-sm font-semibold transition-all duration-200 flex items-center gap-2.5 ${active ? 'text-white bg-white/10' : 'text-white/45 bg-white/[0.03] md:bg-transparent hover:text-white/70 hover:bg-white/[0.05]'}`}>
-                        <span className="w-1.5 h-1.5 rounded-full flex-shrink-0 transition-all duration-200" style={{
-                          backgroundColor: active ? m.accent : 'transparent',
-                          boxShadow: active ? `0 0 5px ${m.accent}` : 'none',
+                        className={`flex-shrink-0 md:w-full whitespace-nowrap text-left px-3.5 py-2.5 rounded-xl text-xs sm:text-sm font-semibold transition-all duration-200 flex items-center gap-2.5 cursor-pointer ${
+                          active
+                            ? 'text-white bg-white/15 border border-white/20 shadow-sm'
+                            : 'text-white/60 bg-white/[0.04] md:bg-transparent hover:text-white hover:bg-white/[0.08] active:scale-95'
+                        }`}>
+                        <span className="w-2 h-2 rounded-full flex-shrink-0 transition-all duration-200" style={{
+                          backgroundColor: active ? (m.accent || '#38bdf8') : 'rgba(255,255,255,0.2)',
+                          boxShadow: active ? `0 0 8px ${m.accent || '#38bdf8'}` : 'none',
                         }} />
-                        {m.name}
+                        <span>{m.name}</span>
                       </button>
                     );
                   })}

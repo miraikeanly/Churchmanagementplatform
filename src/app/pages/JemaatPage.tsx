@@ -308,21 +308,21 @@ export default function JemaatPage() {
             initial={{ opacity: 0, y: 15 }}
             animate={{ opacity: 1, y: 0 }}
             transition={{ duration: 0.8, delay: 0.48 }}
-            className="flex flex-col items-center justify-center gap-4 w-full sm:w-auto"
+            className="flex flex-col items-center justify-center gap-4 w-full"
           >
-            <div className="flex flex-wrap items-center justify-center gap-3">
+            <div className="flex flex-wrap items-center justify-center gap-2.5 sm:gap-3 w-full max-w-sm sm:max-w-none px-2">
               <a
                 href="#jadwal"
-                className="inline-flex items-center justify-center gap-2.5 bg-white text-slate-950 hover:bg-slate-100 font-semibold text-sm px-6 py-3 rounded-full shadow-lg hover:shadow-xl transition-all duration-200 cursor-pointer active:scale-95"
+                className="inline-flex items-center justify-center gap-2 bg-white text-slate-950 hover:bg-slate-100 font-semibold text-xs sm:text-sm px-5 sm:px-6 py-2.5 sm:py-3 rounded-full shadow-lg hover:shadow-xl transition-all duration-200 cursor-pointer active:scale-95 whitespace-nowrap"
               >
-                <span>Lihat Jadwal Ibadah</span>
-                <ArrowRight size={16} />
+                <span>Jadwal Ibadah</span>
+                <ArrowRight size={15} />
               </a>
               <Link
                 to="/lokasi"
-                className="inline-flex items-center justify-center gap-2 bg-white/10 hover:bg-white/15 text-white border border-white/20 backdrop-blur-md font-medium text-sm px-6 py-3 rounded-full transition-all duration-200 active:scale-95"
+                className="inline-flex items-center justify-center gap-2 bg-white/10 hover:bg-white/15 text-white border border-white/20 backdrop-blur-md font-medium text-xs sm:text-sm px-5 sm:px-6 py-2.5 sm:py-3 rounded-full transition-all duration-200 active:scale-95 whitespace-nowrap"
               >
-                <MapPin size={16} className="text-blue-300" />
+                <MapPin size={15} className="text-blue-300" />
                 <span>Petunjuk Arah</span>
               </Link>
             </div>

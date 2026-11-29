@@ -14,6 +14,9 @@ const SERVICE_ITEMS = [
     label: 'Adult',
     sub: 'Dewasa & Pasangan',
     icon: Crown,
+    bg: 'bg-blue-50',
+    border: 'border-blue-200/80',
+    color: 'text-blue-600',
   },
   {
     tab: 'nxtgen',
@@ -21,6 +24,9 @@ const SERVICE_ITEMS = [
     label: 'NXT GEN',
     sub: 'Pemuda & Remaja',
     icon: Flame,
+    bg: 'bg-purple-50',
+    border: 'border-purple-200/80',
+    color: 'text-purple-600',
   },
   {
     tab: 'kids',
@@ -28,6 +34,9 @@ const SERVICE_ITEMS = [
     label: 'Kids',
     sub: 'Anak-anak',
     icon: Rocket,
+    bg: 'bg-amber-50',
+    border: 'border-amber-200/80',
+    color: 'text-amber-600',
   },
   {
     tab: 'layanan',
@@ -35,6 +44,9 @@ const SERVICE_ITEMS = [
     label: 'Layanan',
     sub: 'Baptis, Konseling & Lainnya',
     icon: HandHeart,
+    bg: 'bg-emerald-50',
+    border: 'border-emerald-200/80',
+    color: 'text-emerald-600',
   },
 ];
 
@@ -66,10 +78,18 @@ export default function PublicNavbar() {
   };
 
   useEffect(() => {
-    const onScroll = () => setScrolled(window.scrollY > 40);
-    window.addEventListener('scroll', onScroll, { passive: true });
-    setScrolled(window.scrollY > 40);
-    return () => window.removeEventListener('scroll', onScroll);
+    const checkScroll = () => {
+      const top = window.scrollY || document.documentElement.scrollTop || document.body.scrollTop || 0;
+      setScrolled(top > 20);
+    };
+
+    checkScroll();
+    window.addEventListener('scroll', checkScroll, { passive: true, capture: true });
+    window.addEventListener('resize', checkScroll);
+    return () => {
+      window.removeEventListener('scroll', checkScroll, { capture: true } as any);
+      window.removeEventListener('resize', checkScroll);
+    };
   }, [location.pathname]);
 
   useEffect(() => {
@@ -89,17 +109,24 @@ export default function PublicNavbar() {
     return () => document.removeEventListener('mousedown', handler);
   }, []);
 
-  const isHome = location.pathname === '/jemaat' || location.pathname === '/';
-  const solid = scrolled || !isHome;
+  const isDarkHeroPage = ['/', '/jemaat', '/service', '/tentang', '/give', '/persembahan'].includes(location.pathname);
+
+  // Background styling:
+  // When at top of dark hero pages: fully transparent text-white
+  // When scrolled OR on light pages: solid dark glass on dark pages, solid white on light pages
+  const headerClass = !scrolled && isDarkHeroPage
+    ? 'bg-transparent py-2 border-b border-transparent'
+    : isDarkHeroPage
+      ? 'bg-slate-950/95 backdrop-blur-md shadow-lg shadow-black/20 border-b border-white/10 py-0'
+      : 'bg-white/95 backdrop-blur-md shadow-md border-b border-gray-100/90 py-0';
+
+  const isDarkTheme = isDarkHeroPage;
+  const solid = scrolled || !isDarkHeroPage;
   const isService = location.pathname === '/service';
 
   return (
     <motion.header
-      className={`fixed top-0 left-0 right-0 z-50 transition-all duration-300 ${
-        solid
-          ? 'bg-white/95 backdrop-blur-md shadow-sm border-b border-gray-100/80 py-0'
-          : 'bg-transparent py-1'
-      }`}
+      className={`fixed top-0 left-0 right-0 z-50 transition-all duration-300 ${headerClass}`}
       initial={{ y: -80 }}
       animate={{ y: 0 }}
       transition={{ duration: 0.5, ease: [0.22, 1, 0.36, 1] }}
@@ -107,12 +134,12 @@ export default function PublicNavbar() {
       <div className="max-w-7xl mx-auto px-6 h-16 flex items-center justify-between">
         {/* Logo */}
         <Link to="/jemaat" className="flex items-center gap-3 group flex-shrink-0">
-          <div className={`w-10 h-10 rounded-full overflow-hidden shadow-md transition-all ${solid ? 'ring-2 ring-blue-100' : ''}`}>
+          <div className={`w-10 h-10 rounded-full overflow-hidden shadow-md transition-all ${isDarkTheme ? 'ring-2 ring-white/20' : 'ring-2 ring-blue-100'}`}>
             <img src={gbiLogo} alt="GBI Logo" className="w-full h-full object-cover" />
           </div>
           <div className="leading-tight">
-            <span className={`block text-sm font-bold transition-colors ${solid ? 'text-gray-900' : 'text-white'}`}>GBI Jelambar Timur</span>
-            <span className={`block text-xs transition-colors ${solid ? 'text-blue-600' : 'text-blue-200'}`}>Jakarta Barat</span>
+            <span className={`block text-sm font-bold transition-colors ${isDarkTheme ? 'text-white' : 'text-gray-900'}`}>GBI Jelambar Timur</span>
+            <span className={`block text-xs transition-colors ${isDarkTheme ? 'text-blue-300' : 'text-blue-600'}`}>Jakarta Barat</span>
           </div>
         </Link>
 
@@ -126,8 +153,8 @@ export default function PublicNavbar() {
                 to={link.to}
                 className={`px-3 lg:px-4 py-2 rounded-full text-sm font-medium transition-all duration-200 ${
                   active
-                    ? solid ? 'bg-blue-50 text-blue-700' : 'bg-white/20 text-white'
-                    : solid ? 'text-gray-600 hover:text-blue-700 hover:bg-blue-50' : 'text-white/85 hover:text-white hover:bg-white/15'
+                    ? isDarkTheme ? 'bg-white/20 text-white font-semibold' : 'bg-blue-50 text-blue-700 font-semibold'
+                    : isDarkTheme ? 'text-white/80 hover:text-white hover:bg-white/10' : 'text-gray-600 hover:text-blue-700 hover:bg-blue-50'
                 }`}
               >
                 {link.label}
@@ -141,8 +168,8 @@ export default function PublicNavbar() {
               onClick={() => setServiceOpen(o => !o)}
               className={`flex items-center gap-1.5 px-3 lg:px-4 py-2 rounded-full text-sm font-medium transition-all duration-200 ${
                 isService
-                  ? solid ? 'bg-blue-50 text-blue-700' : 'bg-white/20 text-white'
-                  : solid ? 'text-gray-600 hover:text-blue-700 hover:bg-blue-50' : 'text-white/85 hover:text-white hover:bg-white/15'
+                  ? isDarkTheme ? 'bg-white/20 text-white font-semibold' : 'bg-blue-50 text-blue-700 font-semibold'
+                  : isDarkTheme ? 'text-white/80 hover:text-white hover:bg-white/10' : 'text-gray-600 hover:text-blue-700 hover:bg-blue-50'
               }`}
             >
               Service
@@ -211,7 +238,7 @@ export default function PublicNavbar() {
             onClick={handleOpenAdmin}
             aria-label="Akses Internal"
             className={`p-2 rounded-full transition-all cursor-pointer opacity-70 hover:opacity-100 ${
-              solid ? 'text-gray-400 hover:text-blue-700 hover:bg-gray-100' : 'text-white/70 hover:text-white hover:bg-white/10'
+              isDarkTheme ? 'text-white/70 hover:text-white hover:bg-white/10' : 'text-gray-400 hover:text-blue-700 hover:bg-gray-100'
             }`}
           >
             <ShieldCheck size={16} />
@@ -220,9 +247,9 @@ export default function PublicNavbar() {
           <Link
             to="/lokasi"
             className={`hidden lg:inline-flex items-center gap-1.5 text-sm font-semibold px-5 py-2 rounded-full transition-all duration-200 ${
-              solid
-                ? 'bg-blue-600 text-white hover:bg-blue-700 shadow-sm'
-                : 'bg-white/20 text-white hover:bg-white/30 border border-white/30 backdrop-blur-sm'
+              isDarkTheme
+                ? 'bg-white/15 text-white hover:bg-white/25 border border-white/20 backdrop-blur-sm'
+                : 'bg-blue-600 text-white hover:bg-blue-700 shadow-sm'
             }`}
           >
             Hubungi Kami
@@ -230,7 +257,9 @@ export default function PublicNavbar() {
 
           <button
             onClick={() => setMenuOpen(!menuOpen)}
-            className={`md:hidden p-2 rounded-xl transition-colors ${solid ? 'text-gray-700 hover:bg-gray-100' : 'text-white hover:bg-white/15'}`}
+            className={`md:hidden p-2 rounded-xl transition-colors ${
+              isDarkTheme ? 'text-white hover:bg-white/15' : 'text-gray-700 hover:bg-gray-100'
+            }`}
           >
             {menuOpen ? <X size={22} /> : <Menu size={22} />}
           </button>
