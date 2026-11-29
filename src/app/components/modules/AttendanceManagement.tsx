@@ -2676,9 +2676,6 @@ function DailyInput({
               </span>
             </button>
 
-            <button onClick={markAll} className="flex items-center gap-1.5 text-xs px-3 py-1.5 border border-emerald-200 text-emerald-700 rounded-xl hover:bg-emerald-50 active:scale-[0.98] bg-white cursor-pointer font-semibold shadow-2xs">
-              <CheckSquare size={13} /> Semua Hadir
-            </button>
             <button onClick={clearAll} className="flex items-center gap-1.5 text-xs px-3 py-1.5 border border-gray-200 text-gray-600 rounded-xl hover:bg-gray-50 active:scale-[0.98] bg-white cursor-pointer font-semibold shadow-2xs">
               <Square size={13} /> Clear
             </button>
