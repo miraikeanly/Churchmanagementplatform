@@ -4090,6 +4090,7 @@ function ReportSummary({
 
   const [reportStatusFilter, setReportStatusFilter] = useState<'absen_hari_h' | 'jarang_aktif' | 'hadir_hari_h' | 'tidak_aktif'>('absen_hari_h');
   const [hariHSessionFilter, setHariHSessionFilter] = useState<'all' | 'pagi' | 'sore'>('all');
+  const [reportSessionScope, setReportSessionScope] = useState<'all' | 'pagi' | 'sore'>('all');
   const [brokenPhotoIds, setBrokenPhotoIds] = useState<Set<string>>(new Set());
 
   const inactiveMembers = useMemo(() => {
@@ -4179,17 +4180,28 @@ function ReportSummary({
     else setMonth(m => m + 1);
   };
 
-  // Sessions matching current filter
+  // Sessions matching current period & session scope (Semua / Pagi / Sore)
+  const scopedSessions = useMemo(() => {
+    if (reportSessionScope === 'all') return sessions;
+    if (reportSessionScope === 'pagi') {
+      return sessions.filter(s => {
+        const slot = getSessionSlot(s);
+        return slot === 'pagi' || slot === 'legacy';
+      });
+    }
+    return sessions.filter(s => getSessionSlot(s) === 'sore');
+  }, [sessions, reportSessionScope]);
+
   const relevantSessions = useMemo(() => {
     if (view === 'weekly') {
-      return sessions.filter(s => currentWeek.dates.includes(s.date));
+      return scopedSessions.filter(s => currentWeek.dates.includes(s.date));
     } else if (view === 'monthly') {
       const prefix = `${year}-${pad2(month)}`;
-      return sessions.filter(s => s.date.startsWith(prefix));
+      return scopedSessions.filter(s => s.date.startsWith(prefix));
     } else {
-      return sessions.filter(s => s.date.startsWith(String(year)));
+      return scopedSessions.filter(s => s.date.startsWith(String(year)));
     }
-  }, [sessions, view, currentWeek, year, month]);
+  }, [scopedSessions, view, currentWeek, year, month]);
 
   // Dates & Session Columns for the table (supports Pagi & Sore split as well as legacy single sessions)
   const sessionCols = useMemo<SessionCol[]>(() => {
@@ -4284,8 +4296,11 @@ function ReportSummary({
         });
       }
     }
-    return cols;
-  }, [view, currentWeek, sundays, relevantSessions, sessions, year]);
+    const filteredCols = reportSessionScope === 'all'
+      ? cols
+      : cols.filter(c => reportSessionScope === 'pagi' ? (c.slot === 'pagi' || c.slot === 'legacy') : c.slot === 'sore');
+    return filteredCols;
+  }, [view, currentWeek, sundays, relevantSessions, sessions, year, reportSessionScope]);
 
   const getColPresentIds = (col: SessionCol) => col.session?.presentIds || [];
   const totalByCol = (col: SessionCol) => getColPresentIds(col).length;
@@ -4324,7 +4339,7 @@ function ReportSummary({
         const target = new Date(baseDate);
         target.setDate(baseDate.getDate() + (i * 7));
         const wInfo = getWeekInfo(fmt(target));
-        const weekSess = sessions.filter(s => wInfo.dates.includes(s.date));
+        const weekSess = scopedSessions.filter(s => wInfo.dates.includes(s.date));
         const count = weekSess.reduce((sum, s) => sum + (s.presentIds?.length || 0), 0);
         const pagiCount = weekSess
           .filter(s => getSessionSlot(s) === 'pagi' || getSessionSlot(s) === 'legacy')
@@ -4392,7 +4407,7 @@ function ReportSummary({
       const months = ['Jan', 'Feb', 'Mar', 'Apr', 'Mei', 'Jun', 'Jul', 'Agu', 'Sep', 'Okt', 'Nov', 'Des'];
       result = months.map((mName, idx) => {
         const mPrefix = `${year}-${pad2(idx + 1)}`;
-        const mSessions = sessions.filter(s => s.date.startsWith(mPrefix));
+        const mSessions = scopedSessions.filter(s => s.date.startsWith(mPrefix));
         const byWeek = new Map<string, number>();
         let pagiTotal = 0;
         let soreTotal = 0;
@@ -4437,7 +4452,7 @@ function ReportSummary({
       }
     }
     return result;
-  }, [view, currentWeek, sessions, sessionCols, members, year, month, selectedDate]);
+  }, [view, currentWeek, scopedSessions, sessionCols, members, year, month, selectedDate]);
 
   const avgAttendance = useMemo(() => {
     const valid = chartData.filter(d => d.hadir > 0);
@@ -4498,6 +4513,32 @@ function ReportSummary({
               }`}
             >
               {v === 'weekly' ? 'Per Minggu' : v === 'monthly' ? 'Per Bulan' : 'Per Tahun'}
+            </button>
+          ))}
+        </div>
+
+        {/* Session scope filter (Semua / Pagi / Sore) */}
+        <div className="flex bg-gray-100 rounded-xl p-1 shadow-inner">
+          {([
+            { id: 'all', label: 'Semua (Pagi+Sore)' },
+            { id: 'pagi', label: 'Sesi Pagi' },
+            { id: 'sore', label: 'Sesi Sore' },
+          ] as const).map(opt => (
+            <button
+              key={opt.id}
+              type="button"
+              onClick={() => setReportSessionScope(opt.id)}
+              className={`px-3 py-1.5 rounded-lg text-xs font-bold transition-all cursor-pointer ${
+                reportSessionScope === opt.id
+                  ? opt.id === 'pagi'
+                    ? 'bg-amber-500 text-white shadow-sm'
+                    : opt.id === 'sore'
+                    ? 'bg-indigo-600 text-white shadow-sm'
+                    : 'bg-white text-blue-700 shadow-sm'
+                  : 'text-gray-500 hover:text-gray-800'
+              }`}
+            >
+              {opt.label}
             </button>
           ))}
         </div>
@@ -5068,6 +5109,11 @@ function ReportSummary({
             {relevantSessions.reduce((s, sess) => s + (sess.presentIds?.length || 0), 0)}
           </div>
           <div className="text-xs text-purple-600 mt-1">Total Kehadiran</div>
+          {reportSessionScope === 'all' && relevantSessions.some(s => getSessionSlot(s) === 'sore') && (
+            <div className="text-[10px] text-purple-700/80 font-semibold mt-1">
+              Pagi: {relevantSessions.filter(s => getSessionSlot(s) !== 'sore').reduce((a, b) => a + (b.presentIds?.length || 0), 0)} · Sore: {relevantSessions.filter(s => getSessionSlot(s) === 'sore').reduce((a, b) => a + (b.presentIds?.length || 0), 0)}
+            </div>
+          )}
         </div>
       </div>
 
