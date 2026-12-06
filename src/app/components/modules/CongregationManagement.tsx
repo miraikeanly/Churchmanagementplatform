@@ -648,12 +648,21 @@ function MemberDetailModal({
               formattedDate = d.toLocaleDateString('id-ID', { day: 'numeric', month: 'long', year: 'numeric' });
             }
 
+            const slotSuffix =
+              s.sessionSlot === 'pagi' || String(s.id || row.key).endsWith('_Pagi')
+                ? ' (Pagi)'
+                : s.sessionSlot === 'sore' || String(s.id || row.key).endsWith('_Sore')
+                ? ' (Sore)'
+                : s.sessionLabel
+                ? ` (${s.sessionLabel})`
+                : '';
+
             history.push({
               id: s.id || row.key,
               date: s.date,
               formattedDate,
               dayName,
-              serviceName: s.serviceType || 'Ibadah Raya Umum',
+              serviceName: (s.serviceType || 'Ibadah Raya Umum') + slotSuffix,
               category: 'Ibadah Raya',
               status: isPresent ? 'present' : 'absent',
               savedAt: s.savedAt,

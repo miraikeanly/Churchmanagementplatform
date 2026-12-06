@@ -31,6 +31,8 @@ interface FaceScannerProps {
   }>;
   presentIds: Set<string>;
   attendanceDate?: string;
+  sessionKey?: string;
+  sessionLabel?: string;
   onMarkPresent: (memberId: string) => void;
 }
 
@@ -60,9 +62,12 @@ export default function FaceAttendanceScannerModal({
   members,
   presentIds,
   attendanceDate,
+  sessionKey,
+  sessionLabel,
   onMarkPresent,
 }: FaceScannerProps) {
   const effectiveDate = attendanceDate || new Date().toISOString().split('T')[0];
+  const effectiveAuditKey = sessionKey || effectiveDate;
   const videoRef = useRef<HTMLVideoElement>(null);
   const canvasRef = useRef<HTMLCanvasElement>(null);
 
@@ -98,30 +103,31 @@ export default function FaceAttendanceScannerModal({
   // Unregistered face quick manual checkin popup
   const [unrecognizedDetected, setUnrecognizedDetected] = useState(false);
 
-  // Persistent Audit Log per date with live snapshot thumbnails
+  // Persistent Audit Log per session/date with live snapshot thumbnails
   const [auditRecords, setAuditRecords] = useState<FaceAuditRecord[]>(() => {
     try {
-      const stored = localStorage.getItem(`face_attendance_audit_${effectiveDate}`);
+      const stored = localStorage.getItem(`face_attendance_audit_${effectiveAuditKey}`);
       return stored ? JSON.parse(stored) : [];
     } catch {
       return [];
     }
   });
 
-  // Re-sync audit records if date changes
+  // Re-sync audit records if date/session changes
   useEffect(() => {
     try {
-      const stored = localStorage.getItem(`face_attendance_audit_${effectiveDate}`);
+      const stored = localStorage.getItem(`face_attendance_audit_${effectiveAuditKey}`);
       setAuditRecords(stored ? JSON.parse(stored) : []);
+      setDetectedCandidates([]);
     } catch {
       setAuditRecords([]);
     }
-  }, [effectiveDate]);
+  }, [effectiveAuditKey]);
 
   // Helper to persist new audit record
   const saveAuditRecord = useCallback((record: Omit<FaceAuditRecord, 'id' | 'date'>) => {
     setAuditRecords(prev => {
-      // If already recorded for this member on this date, update snapshot/confidence if newer
+      // If already recorded for this member in this session, update snapshot/confidence if newer
       const existingIdx = prev.findIndex(r => r.memberId === record.memberId);
       let updated: FaceAuditRecord[];
       if (existingIdx >= 0) {
@@ -140,13 +146,13 @@ export default function FaceAttendanceScannerModal({
         updated = [newRecord, ...prev];
       }
       try {
-        localStorage.setItem(`face_attendance_audit_${effectiveDate}`, JSON.stringify(updated.slice(0, 100)));
+        localStorage.setItem(`face_attendance_audit_${effectiveAuditKey}`, JSON.stringify(updated.slice(0, 100)));
       } catch (err) {
         console.warn('Failed to save face audit to localStorage:', err);
       }
       return updated;
     });
-  }, [effectiveDate]);
+  }, [effectiveDate, effectiveAuditKey]);
 
   // Helper to capture a lightweight face snapshot from the video feed
   const captureFaceSnapshot = useCallback((box?: faceapi.Box): string => {
@@ -833,8 +839,13 @@ export default function FaceAttendanceScannerModal({
               <Camera size={20} className="animate-pulse" />
             </div>
             <div>
-              <div className="flex items-center gap-2">
+              <div className="flex items-center gap-2 flex-wrap">
                 <h3 className="text-base font-bold text-white">AI Face Recognition Absensi</h3>
+                {sessionLabel && (
+                  <span className="px-2 py-0.5 rounded-full text-[10px] font-bold bg-white/20 text-white border border-white/25">
+                    {sessionLabel} ({effectiveDate})
+                  </span>
+                )}
                 <span className={`px-2 py-0.5 rounded-full text-[10px] font-bold flex items-center gap-1 shadow-2xs ${
                   autoCheckinMode ? 'bg-amber-400 text-amber-950' : 'bg-emerald-400 text-emerald-950'
                 }`}>

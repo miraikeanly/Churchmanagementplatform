@@ -10,7 +10,7 @@ import {
   Loader2, X, Sparkles, Filter, RotateCcw, Phone, MessageCircle, Edit2, RefreshCw,
   Trash2, Edit, Heart, User, MapPin, Mail, Cake, Church, Lock, Unlock,
   ChevronDown, UserCheck, Home, UserPlus, GripVertical, ArrowRightLeft, ZoomIn, ExternalLink,
-  Camera, Check} from 'lucide-react';
+  Camera, Check, Sun, Moon} from 'lucide-react';
 import {
   ResponsiveContainer, BarChart, Bar, XAxis, YAxis, Tooltip,
   CartesianGrid, ReferenceLine, Cell
@@ -603,12 +603,46 @@ export function buildAttendanceFamilyGroups(
   return result;
 }
 
+export type WorshipSessionSlot = 'pagi' | 'sore';
+
 interface Session {
   id: string;
   date: string;
   serviceType: string;
+  sessionSlot?: WorshipSessionSlot;
+  sessionLabel?: string;
   presentIds: string[];
   savedAt: string;
+}
+
+function getSessionSlot(s: Pick<Session, 'id' | 'sessionSlot'>): WorshipSessionSlot | 'legacy' {
+  if (s.sessionSlot === 'pagi' || String(s.id || '').endsWith('_Pagi')) return 'pagi';
+  if (s.sessionSlot === 'sore' || String(s.id || '').endsWith('_Sore')) return 'sore';
+  return 'legacy';
+}
+
+function getDefaultSessionId(date: string, slot: WorshipSessionSlot): string {
+  return slot === 'pagi' ? `sess_${date}_Ibadah_Umum_Pagi` : `sess_${date}_Ibadah_Umum_Sore`;
+}
+
+function getSessionDisplayLabel(slot: WorshipSessionSlot | 'legacy'): string {
+  if (slot === 'pagi') return 'Sesi Pagi';
+  if (slot === 'sore') return 'Sesi Sore';
+  return 'Ibadah Umum';
+}
+
+function findSessionForDateAndSlot(
+  sessions: Session[],
+  date: string,
+  slot: WorshipSessionSlot
+): Session | undefined {
+  const exact = sessions.find(s => s.date === date && getSessionSlot(s) === slot);
+  if (exact) return exact;
+  // Backward compatibility: legacy single-session records (before Pagi/Sore split) map to Pagi by default
+  if (slot === 'pagi') {
+    return sessions.find(s => s.date === date && getSessionSlot(s) === 'legacy');
+  }
+  return undefined;
 }
 
 export const STATUS_STYLE: Record<string, string> = {
@@ -1293,10 +1327,19 @@ function CalendarModal({
   const selectedWeek = getWeekInfo(selectedDate);
   const todayStr = fmt(new Date());
 
-  // Quick map of sessions by date
-  const sessionMap = new Map<string, number>();
+  // Quick map of sessions by date (sum Pagi + Sore if both exist on the same date)
+  const sessionMap = new Map<string, { total: number; pagi?: number; sore?: number }>();
   sessions.forEach(s => {
-    sessionMap.set(s.date, (s.presentIds || []).length);
+    const count = (s.presentIds || []).length;
+    const prev = sessionMap.get(s.date) || { total: 0 };
+    const slot = getSessionSlot(s);
+    const next = {
+      ...prev,
+      total: prev.total + count,
+      ...(slot === 'pagi' || slot === 'legacy' ? { pagi: (prev.pagi ?? 0) + count } : {}),
+      ...(slot === 'sore' ? { sore: (prev.sore ?? 0) + count } : {}),
+    };
+    sessionMap.set(s.date, next);
   });
 
   return (
@@ -1429,10 +1472,19 @@ function CalendarModal({
             ))}
 
             {days.map(d => {
-              const count = sessionMap.get(d.dateStr);
+              const info = sessionMap.get(d.dateStr);
+              const count = info?.total;
               const inSelectedWeek = selectedWeek.dates.includes(d.dateStr);
               const isSelectedDate = selectedDate === d.dateStr;
               const isToday = d.dateStr === todayStr;
+              const hasSplitCounts = info && info.pagi !== undefined && info.sore !== undefined;
+              const tooltipTitle = info
+                ? hasSplitCounts
+                  ? `Pagi: ${info.pagi} · Sore: ${info.sore} (Total: ${info.total} hadir)`
+                  : info.sore !== undefined && info.pagi === undefined
+                  ? `Sesi Sore: ${info.sore} hadir`
+                  : `${info.total} jemaat hadir`
+                : undefined;
 
               return (
                 <button
@@ -1442,6 +1494,7 @@ function CalendarModal({
                     onSelectDate(d.dateStr);
                     onClose();
                   }}
+                  title={tooltipTitle}
                   className={`h-14 rounded-xl p-1 flex flex-col items-center justify-between transition-all cursor-pointer border ${
                     isSelectedDate
                       ? 'bg-blue-600 text-white border-blue-600 shadow-md font-bold'
@@ -1460,9 +1513,8 @@ function CalendarModal({
                           ? 'bg-white text-blue-700'
                           : 'bg-emerald-100 text-emerald-800'
                       }`}
-                      title={`${count} jemaat hadir`}
                     >
-                      {count}
+                      {hasSplitCounts ? `${info.pagi}+${info.sore}` : count}
                     </span>
                   ) : d.isSunday ? (
                     <span className="text-[8px] text-gray-300">ibadah</span>
@@ -1506,8 +1558,14 @@ function CustomChartTooltip({ active, payload }: any) {
         <p className="font-semibold text-gray-100">{data.fullLabel || data.label}</p>
         <div className="flex items-center justify-between gap-3 pt-1 border-t border-gray-800">
           <span className="text-gray-400">Total Hadir:</span>
-          <span className="font-bold text-emerald-400 text-sm">{data.hadir} orang</span>
+          <span className="font-bold text-emerald-400 text-sm">{data.hadir} kali hadir</span>
         </div>
+        {(data.pagiCount > 0 || data.soreCount > 0) && (
+          <div className="flex items-center justify-between gap-3 text-[11px] text-gray-300 bg-gray-800/70 px-2 py-1 rounded-lg">
+            <span>Pagi: <strong className="text-amber-300">{data.pagiCount || 0}</strong></span>
+            <span>Sore: <strong className="text-indigo-300">{data.soreCount || 0}</strong></span>
+          </div>
+        )}
         {delta !== 0 && (
           <div className="flex items-center justify-between gap-3 text-[11px]">
             <span className="text-gray-400">Perubahan:</span>
@@ -1545,6 +1603,8 @@ function DailyInput({
   canEdit,
   date,
   setDate,
+  sessionSlot,
+  setSessionSlot,
   onGoToReport,
   unlockedSessionId,
   onUnlockSession,
@@ -1557,6 +1617,8 @@ function DailyInput({
   canEdit: boolean;
   date: string;
   setDate: (d: string) => void;
+  sessionSlot: WorshipSessionSlot;
+  setSessionSlot: (slot: WorshipSessionSlot) => void;
   onGoToReport?: () => void;
   unlockedSessionId?: string | null;
   onUnlockSession?: (sessionId: string) => void;
@@ -1571,8 +1633,17 @@ function DailyInput({
   const [saveSuccessNotice, setSaveSuccessNotice] = useState('');
   const [selectedMemberForInfo, setSelectedMemberForInfo] = useState<Member | null>(null);
 
-  const sessionId = `sess_${date}_Ibadah_Umum`;
-  const existingSession = useMemo(() => sessions.find(s => s.id === sessionId), [sessions, sessionId]);
+  const pagiSession = useMemo(() => findSessionForDateAndSlot(sessions, date, 'pagi'), [sessions, date]);
+  const soreSession = useMemo(() => findSessionForDateAndSlot(sessions, date, 'sore'), [sessions, date]);
+  const existingSession = sessionSlot === 'pagi' ? pagiSession : soreSession;
+  const otherSession = sessionSlot === 'pagi' ? soreSession : pagiSession;
+  const sessionId = useMemo(
+    () => existingSession?.id || getDefaultSessionId(date, sessionSlot),
+    [existingSession, date, sessionSlot]
+  );
+  const sessionLabel = sessionSlot === 'pagi' ? 'Sesi Pagi' : 'Sesi Sore';
+  const otherSessionLabel = sessionSlot === 'pagi' ? 'Sesi Sore' : 'Sesi Pagi';
+  const otherPresentSet = useMemo(() => new Set(otherSession?.presentIds || []), [otherSession]);
 
   // Session is considered officially locked if saved on server AND NOT explicitly unlocked via Laporan tab
   const isSessionLocked = useMemo(() => {
@@ -1589,7 +1660,7 @@ function DailyInput({
   // Track IDs that were explicitly unchecked/removed by this admin during active editing session
   const explicitlyUncheckedRef = useRef<Set<string>>(new Set());
 
-  // When date changes, reset isDirtyRef and explicitlyUncheckedRef so the new session's existing state is loaded
+  // When date or session changes, reset isDirtyRef and explicitlyUncheckedRef so the new session's existing state is loaded
   useEffect(() => {
     isDirtyRef.current = false;
     explicitlyUncheckedRef.current.clear();
@@ -1597,7 +1668,7 @@ function DailyInput({
 
   // Load or merge session updates from external sources (e.g. background polling / other admins)
   useEffect(() => {
-    const s = sessions.find(item => item.id === sessionId);
+    const s = findSessionForDateAndSlot(sessions, date, sessionSlot);
     const serverPresent = s?.presentIds || [];
 
     if (!isDirtyRef.current) {
@@ -1618,7 +1689,7 @@ function DailyInput({
       });
     }
     setSaveSuccessNotice('');
-  }, [sessionId, sessions, unlockedSessionId]);
+  }, [sessionId, sessions, unlockedSessionId, date, sessionSlot]);
 
   const toggle = (id: string) => {
     if (!canEdit || isSessionLocked) return;
@@ -2352,6 +2423,8 @@ function DailyInput({
         id: sessionId,
         date,
         serviceType: SERVICE_TYPE,
+        sessionSlot,
+        sessionLabel,
         presentIds: presentIdsList,
         savedAt: nowIso,
       };
@@ -2386,7 +2459,7 @@ function DailyInput({
       await trackActivity(
         'SAVE_ATTENDANCE',
         'Absensi',
-        `Menyimpan absensi ${SERVICE_TYPE} untuk tanggal ${date} (${presentIdsList.length} jemaat hadir - Smart Merge & Auto Backup)`
+        `Menyimpan absensi ${SERVICE_TYPE} (${sessionLabel}) untuk tanggal ${date} (${presentIdsList.length} jemaat hadir - Smart Merge & Auto Backup)`
       );
 
       isDirtyRef.current = false;
@@ -2400,11 +2473,11 @@ function DailyInput({
         if (onLockSession) {
           onLockSession();
         }
-        setSaveSuccessNotice(`Absensi ${formatDateLabel(date)} berhasil disimpan & di-backup! (${presentIdsList.length} orang hadir - Terkunci)`);
+        setSaveSuccessNotice(`Absensi ${formatDateLabel(date)} (${sessionLabel}) berhasil disimpan & di-backup! (${presentIdsList.length} orang hadir - Terkunci)`);
       } else {
         // Keep session open for editing so admin doesn't have to keep going back to Laporan
         setIsEditing(true);
-        setSaveSuccessNotice(`Perubahan absensi (${presentIdsList.length} hadir) berhasil disimpan! Sesi tetap terbuka untuk diedit.`);
+        setSaveSuccessNotice(`Perubahan absensi ${sessionLabel} (${presentIdsList.length} hadir) berhasil disimpan! Sesi tetap terbuka untuk diedit.`);
       }
 
       setTimeout(() => setSaveSuccessNotice(''), 4000);
@@ -2420,9 +2493,22 @@ function DailyInput({
     }
   };
 
+  const handleSwitchSlot = async (targetSlot: WorshipSessionSlot) => {
+    if (targetSlot === sessionSlot) return;
+    if (canEdit && !isSessionLocked && isDirtyRef.current) {
+      const targetLabel = targetSlot === 'pagi' ? 'Sesi Pagi' : 'Sesi Sore';
+      const saveFirst = window.confirm(
+        `Perubahan di ${sessionLabel} (${present.size} hadir) belum disimpan.\n\nKlik OK untuk SIMPAN dulu sebelum pindah ke ${targetLabel}, atau Batal untuk tetap di ${sessionLabel}.`
+      );
+      if (!saveFirst) return;
+      await handleSave(false);
+    }
+    setSessionSlot(targetSlot);
+  };
+
   const handleReset = async () => {
     if (!canEdit) return;
-    const confirmMsg = `Reset & hapus data absensi untuk tanggal ${date}?\nSemua centang kehadiran pada tanggal ini akan dibersihkan.`;
+    const confirmMsg = `Reset & hapus data absensi ${sessionLabel} untuk tanggal ${date}?\nSemua centang kehadiran pada ${sessionLabel} tanggal ini akan dibersihkan (sesi lainnya tidak ikut terhapus).`;
     if (!window.confirm(confirmMsg)) return;
 
     setResetting(true);
@@ -2433,7 +2519,7 @@ function DailyInput({
       await trackActivity(
         'RESET_ATTENDANCE',
         'Absensi',
-        `Mereset dan menghapus data absensi ${SERVICE_TYPE} tanggal ${date}`
+        `Mereset dan menghapus data absensi ${SERVICE_TYPE} (${sessionLabel}) tanggal ${date}`
       );
 
       setSessions(prev => prev.filter(s => s.id !== sessionId));
@@ -2443,7 +2529,7 @@ function DailyInput({
       if (onLockSession) {
         onLockSession();
       }
-      setSaveSuccessNotice('Data absensi tanggal ini telah direset.');
+      setSaveSuccessNotice(`Data absensi ${sessionLabel} tanggal ini telah direset.`);
       setTimeout(() => setSaveSuccessNotice(''), 3000);
       onSessionSaved();
     } catch (err: any) {
@@ -2456,32 +2542,88 @@ function DailyInput({
   const presentCount = present.size;
   const absentCount = irMembers.length - presentCount;
   const todayStr = fmt(new Date());
+  const pagiDisplayCount = sessionSlot === 'pagi' ? presentCount : (pagiSession?.presentIds?.length ?? 0);
+  const soreDisplayCount = sessionSlot === 'sore' ? presentCount : (soreSession?.presentIds?.length ?? 0);
+  const bothSessionsCount = Array.from(present).filter(id => otherPresentSet.has(id)).length;
+  const totalDayAttendance = pagiDisplayCount + soreDisplayCount;
 
   return (
     <div className="space-y-4">
       {/* Controls row */}
       <div className="flex flex-col sm:flex-row sm:items-end justify-between gap-3">
-        <div className="w-full sm:w-auto">
-          <label className="text-xs text-gray-500 font-medium block mb-1">Tanggal Absensi</label>
-          <div className="flex items-center gap-2">
-            <button
-              type="button"
-              onClick={() => setCalendarOpen(true)}
-              className="flex-1 sm:flex-none flex items-center justify-center gap-2.5 px-4 py-2.5 min-h-[44px] bg-white border border-gray-200 hover:border-blue-500 hover:bg-blue-50/20 active:scale-[0.98] rounded-xl text-sm font-semibold text-gray-800 transition-all shadow-xs cursor-pointer group"
-              title="Buka Kalender Kehadiran & Sesi"
-            >
-              <CalendarIcon size={16} className="text-blue-600 group-hover:scale-110 transition-transform shrink-0" />
-              <span className="truncate">{formatDateLabel(date)}</span>
-            </button>
-            <button
-              type="button"
-              onClick={() => setDate(todayStr)}
-              className={`text-xs px-3.5 py-2.5 min-h-[44px] rounded-xl border transition-all active:scale-[0.98] cursor-pointer flex items-center justify-center ${
-                date === todayStr ? 'bg-blue-50 border-blue-200 text-blue-700 font-bold' : 'border-gray-200 hover:bg-gray-50 text-gray-600 font-medium'
-              }`}
-            >
-              Hari Ini
-            </button>
+        <div className="w-full sm:w-auto flex flex-col sm:flex-row sm:items-end gap-3">
+          <div>
+            <label className="text-xs text-gray-500 font-medium block mb-1">Tanggal Absensi</label>
+            <div className="flex items-center gap-2">
+              <button
+                type="button"
+                onClick={() => setCalendarOpen(true)}
+                className="flex-1 sm:flex-none flex items-center justify-center gap-2.5 px-4 py-2.5 min-h-[44px] bg-white border border-gray-200 hover:border-blue-500 hover:bg-blue-50/20 active:scale-[0.98] rounded-xl text-sm font-semibold text-gray-800 transition-all shadow-xs cursor-pointer group"
+                title="Buka Kalender Kehadiran & Sesi"
+              >
+                <CalendarIcon size={16} className="text-blue-600 group-hover:scale-110 transition-transform shrink-0" />
+                <span className="truncate">{formatDateLabel(date)}</span>
+              </button>
+              <button
+                type="button"
+                onClick={() => setDate(todayStr)}
+                className={`text-xs px-3.5 py-2.5 min-h-[44px] rounded-xl border transition-all active:scale-[0.98] cursor-pointer flex items-center justify-center ${
+                  date === todayStr ? 'bg-blue-50 border-blue-200 text-blue-700 font-bold' : 'border-gray-200 hover:bg-gray-50 text-gray-600 font-medium'
+                }`}
+              >
+                Hari Ini
+              </button>
+            </div>
+          </div>
+
+          {/* Sesi Ibadah Switcher: Pagi vs Sore */}
+          <div>
+            <label className="text-xs text-gray-500 font-medium block mb-1">Sesi Ibadah (Pagi / Sore)</label>
+            <div className="flex bg-gray-100 rounded-xl p-1 gap-1 min-h-[44px] items-center shadow-2xs">
+              <button
+                type="button"
+                onClick={() => handleSwitchSlot('pagi')}
+                className={`flex-1 sm:flex-initial flex items-center justify-center gap-1.5 px-3.5 py-2 rounded-lg text-xs font-bold transition-all cursor-pointer ${
+                  sessionSlot === 'pagi'
+                    ? 'bg-amber-500 text-white shadow-sm'
+                    : 'text-gray-600 hover:text-gray-900 hover:bg-white/60'
+                }`}
+              >
+                <Sun size={14} className={sessionSlot === 'pagi' ? 'text-white' : 'text-amber-500'} />
+                <span>Sesi Pagi</span>
+                {(pagiSession || sessionSlot === 'pagi') && (
+                  <span className={`text-[10px] px-1.5 py-0.2 rounded-full font-extrabold ${
+                    sessionSlot === 'pagi'
+                      ? 'bg-white/25 text-white'
+                      : 'bg-amber-100 text-amber-800'
+                  }`}>
+                    {pagiDisplayCount}
+                  </span>
+                )}
+              </button>
+
+              <button
+                type="button"
+                onClick={() => handleSwitchSlot('sore')}
+                className={`flex-1 sm:flex-initial flex items-center justify-center gap-1.5 px-3.5 py-2 rounded-lg text-xs font-bold transition-all cursor-pointer ${
+                  sessionSlot === 'sore'
+                    ? 'bg-indigo-600 text-white shadow-sm'
+                    : 'text-gray-600 hover:text-gray-900 hover:bg-white/60'
+                }`}
+              >
+                <Moon size={14} className={sessionSlot === 'sore' ? 'text-white' : 'text-indigo-500'} />
+                <span>Sesi Sore</span>
+                {(soreSession || sessionSlot === 'sore') && (
+                  <span className={`text-[10px] px-1.5 py-0.2 rounded-full font-extrabold ${
+                    sessionSlot === 'sore'
+                      ? 'bg-white/25 text-white'
+                      : 'bg-indigo-100 text-indigo-800'
+                  }`}>
+                    {soreDisplayCount}
+                  </span>
+                )}
+              </button>
+            </div>
           </div>
         </div>
 
@@ -2594,17 +2736,42 @@ function DailyInput({
       <div className="grid grid-cols-3 gap-3">
         <div className="bg-emerald-50 border border-emerald-200 rounded-2xl p-4 text-center">
           <div className="text-2xl font-bold text-emerald-700">{presentCount}</div>
-          <div className="text-xs text-emerald-600 mt-1">Hadir</div>
+          <div className="text-xs text-emerald-600 mt-1">Hadir ({sessionLabel})</div>
         </div>
         <div className="bg-red-50 border border-red-200 rounded-2xl p-4 text-center">
           <div className="text-2xl font-bold text-red-600">{absentCount}</div>
-          <div className="text-xs text-red-500 mt-1">Absen</div>
+          <div className="text-xs text-red-500 mt-1">Absen ({sessionLabel})</div>
         </div>
         <div className="bg-blue-50 border border-blue-200 rounded-2xl p-4 text-center">
           <div className="text-2xl font-bold text-blue-700">{irMembers.length}</div>
-          <div className="text-xs text-blue-600 mt-1">Total Jemaat</div>
+          <div className="text-xs text-blue-600 mt-1">Total Jemaat IR</div>
         </div>
       </div>
+
+      {/* Ringkasan Gabungan Pagi & Sore Hari Ini */}
+      {(pagiSession || soreSession || totalDayAttendance > 0) && (
+        <div className="bg-gradient-to-r from-amber-50/80 via-white to-indigo-50/80 border border-slate-200 rounded-2xl px-4 py-2.5 flex flex-wrap items-center justify-between gap-2 text-xs">
+          <div className="flex items-center gap-2 flex-wrap">
+            <span className="font-bold text-slate-700">Ringkasan {formatDateLabel(date)}:</span>
+            <span className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full bg-amber-100/80 text-amber-900 font-semibold border border-amber-200">
+              <Sun size={12} className="text-amber-600" />
+              Pagi: {pagiDisplayCount}
+            </span>
+            <span className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full bg-indigo-100/80 text-indigo-900 font-semibold border border-indigo-200">
+              <Moon size={12} className="text-indigo-600" />
+              Sore: {soreDisplayCount}
+            </span>
+            {bothSessionsCount > 0 && (
+              <span className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full bg-emerald-100 text-emerald-800 font-bold border border-emerald-200">
+                Hadir Pagi &amp; Sore (2x): {bothSessionsCount} jemaat
+              </span>
+            )}
+          </div>
+          <div className="font-bold text-slate-800">
+            Total Kehadiran: <span className="text-blue-700">{totalDayAttendance}</span> kali hadir
+          </div>
+        </div>
+      )}
 
       {/* Search + Mode Switcher + Sort + Filter */}
       <div className="flex flex-wrap gap-2 items-center justify-between">
@@ -2803,9 +2970,22 @@ function DailyInput({
                           PKS: {m.pksName}
                         </span>
                       )}
+                      {otherPresentSet.has(m.id) && (
+                        <span className={`text-[10px] px-2 py-0.5 rounded-full font-bold border ${
+                          sessionSlot === 'sore'
+                            ? 'bg-amber-50 text-amber-800 border-amber-200'
+                            : 'bg-indigo-50 text-indigo-800 border-indigo-200'
+                        }`}>
+                          ✓ Hadir {otherSessionLabel}
+                        </span>
+                      )}
                     </div>
                     <p className={`text-sm mt-0.5 ${isPresent ? 'text-emerald-600' : 'text-gray-400'}`}>
-                      {isPresent ? 'Hadir ✓' : 'Belum hadir'}
+                      {isPresent
+                        ? otherPresentSet.has(m.id)
+                          ? `Hadir (${sessionLabel} & ${otherSessionLabel}) ✓`
+                          : `Hadir (${sessionLabel}) ✓`
+                        : 'Belum hadir'}
                     </p>
                   </div>
                   {isPresent ? (
@@ -3093,9 +3273,22 @@ function DailyInput({
                               <span className={`text-[9px] px-1.5 py-0.2 rounded-full font-bold border ${STATUS_STYLE[m.status || 'active'] || STATUS_STYLE.active}`}>
                                 {STATUS_LABEL[m.status || 'active'] || m.status || 'Aktif'}
                               </span>
+                              {otherPresentSet.has(m.id) && (
+                                <span className={`text-[9px] px-1.5 py-0.2 rounded-full font-bold border ${
+                                  sessionSlot === 'sore'
+                                    ? 'bg-amber-50 text-amber-800 border-amber-200'
+                                    : 'bg-indigo-50 text-indigo-800 border-indigo-200'
+                                }`}>
+                                  ✓ {otherSessionLabel}
+                                </span>
+                              )}
                             </div>
                             <p className={`text-xs mt-0.5 ${isPresent ? 'text-emerald-600 font-medium' : 'text-gray-400'}`}>
-                              {isPresent ? 'Hadir ✓' : 'Belum hadir'}
+                              {isPresent
+                                ? otherPresentSet.has(m.id)
+                                  ? `Hadir (${sessionLabel} & ${otherSessionLabel}) ✓`
+                                  : `Hadir (${sessionLabel}) ✓`
+                                : 'Belum hadir'}
                             </p>
                           </div>
 
@@ -3825,6 +4018,8 @@ function DailyInput({
         members={members}
         presentIds={present}
         attendanceDate={date}
+        sessionKey={sessionId}
+        sessionLabel={sessionLabel}
         onMarkPresent={handleFaceScanPresent}
       />
     </div>
@@ -3833,18 +4028,29 @@ function DailyInput({
 
 
 // ─── Report Tab ──────────────────────────────────────────────────────────────
+type SessionCol = {
+  key: string;
+  date: string;
+  slot: WorshipSessionSlot | 'legacy';
+  shortDate: string;
+  slotBadge: string;
+  exportLabel: string;
+  sessionId: string;
+  session?: Session;
+};
+
 function ReportSummary({
   members,
   sessions,
   canEdit,
   onSelectDate,
-  onDeleteDate,
+  onDeleteSession,
 }: {
   members: Member[];
   sessions: Session[];
   canEdit?: boolean;
-  onSelectDate?: (date: string) => void;
-  onDeleteDate?: (date: string) => void;
+  onSelectDate?: (date: string, slot?: WorshipSessionSlot) => void;
+  onDeleteSession?: (sessionId: string, date: string, label: string) => void;
 }) {
   const now = new Date();
   const todayStr = fmt(now);
@@ -3883,6 +4089,7 @@ function ReportSummary({
   const sundays = useMemo(() => sundaysInMonth(year, month), [year, month]);
 
   const [reportStatusFilter, setReportStatusFilter] = useState<'absen_hari_h' | 'jarang_aktif' | 'hadir_hari_h' | 'tidak_aktif'>('absen_hari_h');
+  const [hariHSessionFilter, setHariHSessionFilter] = useState<'all' | 'pagi' | 'sore'>('all');
   const [brokenPhotoIds, setBrokenPhotoIds] = useState<Set<string>>(new Set());
 
   const inactiveMembers = useMemo(() => {
@@ -3890,17 +4097,44 @@ function ReportSummary({
     return members.filter(m => ids.includes(m.id));
   }, [members, sessions]);
 
-  const latestGeneralSession = useMemo(() => {
+  const latestGeneralDate = useMemo(() => {
     const gen = sessions
       .filter(s => s.serviceType === SERVICE_TYPE)
       .sort((a, b) => b.date.localeCompare(a.date));
-    return gen[0] || null;
+    return gen[0]?.date || null;
   }, [sessions]);
+
+  const latestDateSessions = useMemo(() => {
+    if (!latestGeneralDate) return [];
+    return sessions.filter(s => s.serviceType === SERVICE_TYPE && s.date === latestGeneralDate);
+  }, [sessions, latestGeneralDate]);
+
+  const latestPagiSet = useMemo(() => {
+    const s = latestGeneralDate ? findSessionForDateAndSlot(latestDateSessions, latestGeneralDate, 'pagi') : undefined;
+    return new Set(s?.presentIds || []);
+  }, [latestDateSessions, latestGeneralDate]);
+
+  const latestSoreSet = useMemo(() => {
+    const s = latestGeneralDate ? findSessionForDateAndSlot(latestDateSessions, latestGeneralDate, 'sore') : undefined;
+    return new Set(s?.presentIds || []);
+  }, [latestDateSessions, latestGeneralDate]);
+
+  const hasLatestSplitSessions = useMemo(() => {
+    return latestDateSessions.some(s => getSessionSlot(s) === 'pagi' || getSessionSlot(s) === 'sore');
+  }, [latestDateSessions]);
 
   const activeIRMembers = useMemo(() => members.filter(isIbadahRayaMember), [members]);
 
   const statusFilteredList = useMemo(() => {
-    const latestPresentSet = new Set(latestGeneralSession?.presentIds || []);
+    const latestPresentSet = new Set<string>();
+    if (hariHSessionFilter === 'pagi') {
+      latestPagiSet.forEach(id => latestPresentSet.add(id));
+    } else if (hariHSessionFilter === 'sore') {
+      latestSoreSet.forEach(id => latestPresentSet.add(id));
+    } else {
+      latestDateSessions.forEach(s => (s.presentIds || []).forEach(id => latestPresentSet.add(id)));
+    }
+
     if (reportStatusFilter === 'absen_hari_h') {
       return activeIRMembers
         .filter(m => !latestPresentSet.has(m.id))
@@ -3920,7 +4154,7 @@ function ReportSummary({
         .sort((a, b) => a.name.localeCompare(b.name));
     }
     return [...inactiveMembers].sort((a, b) => a.name.localeCompare(b.name));
-  }, [reportStatusFilter, activeIRMembers, latestGeneralSession, members, inactiveMembers]);
+  }, [reportStatusFilter, hariHSessionFilter, activeIRMembers, latestDateSessions, latestPagiSet, latestSoreSet, members, inactiveMembers]);
 
   // Navigate weeks
   const prevWeek = () => {
@@ -3957,29 +4191,119 @@ function ReportSummary({
     }
   }, [sessions, view, currentWeek, year, month]);
 
-  // Dates (columns) for the table
-  const dateCols = useMemo(() => {
+  // Dates & Session Columns for the table (supports Pagi & Sore split as well as legacy single sessions)
+  const sessionCols = useMemo<SessionCol[]>(() => {
+    let baseDates: string[] = [];
     if (view === 'weekly') {
-      // Show session dates in that week, or at least the Sunday date
       const sessionDatesInWeek = relevantSessions.map(s => s.date);
-      const combined = [...new Set([currentWeek.sundayDate, ...sessionDatesInWeek])];
-      return combined.sort();
+      baseDates = [...new Set([currentWeek.sundayDate, ...sessionDatesInWeek])].sort();
     } else if (view === 'monthly') {
-      const allDates = [...new Set([...sundays, ...relevantSessions.map(s => s.date)])];
-      return allDates.sort();
+      baseDates = [...new Set([...sundays, ...relevantSessions.map(s => s.date)])].sort();
     } else {
-      // yearly
-      const all = relevantSessions.map(s => s.date);
-      return [...new Set(all)].sort();
+      baseDates = [...new Set(relevantSessions.map(s => s.date))].sort();
     }
-  }, [view, currentWeek, sundays, relevantSessions]);
 
-  const getPresentSet = (date: string) =>
-    sessions.find(s => s.date === date)?.presentIds || [];
+    const hasSplitInPeriod = relevantSessions.some(s => {
+      const slot = getSessionSlot(s);
+      return slot === 'pagi' || slot === 'sore';
+    });
 
-  const totalByDate = (date: string) => getPresentSet(date).length;
+    const cols: SessionCol[] = [];
+    for (const d of baseDates) {
+      const shortDate = `${d.slice(8)}/${d.slice(5, 7)}`;
+      const pagiSess = sessions.find(s => s.date === d && getSessionSlot(s) === 'pagi');
+      const soreSess = sessions.find(s => s.date === d && getSessionSlot(s) === 'sore');
+      const legacySess = sessions.find(s => s.date === d && getSessionSlot(s) === 'legacy');
+
+      if (legacySess && !pagiSess && !soreSess) {
+        cols.push({
+          key: legacySess.id,
+          date: d,
+          slot: 'legacy',
+          shortDate,
+          slotBadge: '',
+          exportLabel: d.slice(5),
+          sessionId: legacySess.id,
+          session: legacySess,
+        });
+      } else if (pagiSess || soreSess) {
+        const effPagi = pagiSess || legacySess;
+        if (view !== 'yearly' || effPagi) {
+          cols.push({
+            key: effPagi?.id || getDefaultSessionId(d, 'pagi'),
+            date: d,
+            slot: 'pagi',
+            shortDate,
+            slotBadge: 'Pagi',
+            exportLabel: `${d.slice(5)} (Pagi)`,
+            sessionId: effPagi?.id || getDefaultSessionId(d, 'pagi'),
+            session: effPagi,
+          });
+        }
+        if (view !== 'yearly' || soreSess) {
+          cols.push({
+            key: soreSess?.id || getDefaultSessionId(d, 'sore'),
+            date: d,
+            slot: 'sore',
+            shortDate,
+            slotBadge: 'Sore',
+            exportLabel: `${d.slice(5)} (Sore)`,
+            sessionId: soreSess?.id || getDefaultSessionId(d, 'sore'),
+            session: soreSess,
+          });
+        }
+      } else if (view === 'weekly' || (view === 'monthly' && (year >= 2027 || hasSplitInPeriod || d >= '2027-01-01'))) {
+        // Placeholder columns for split sessions (Pagi & Sore) so admin can edit either directly
+        cols.push({
+          key: getDefaultSessionId(d, 'pagi'),
+          date: d,
+          slot: 'pagi',
+          shortDate,
+          slotBadge: 'Pagi',
+          exportLabel: `${d.slice(5)} (Pagi)`,
+          sessionId: getDefaultSessionId(d, 'pagi'),
+        });
+        cols.push({
+          key: getDefaultSessionId(d, 'sore'),
+          date: d,
+          slot: 'sore',
+          shortDate,
+          slotBadge: 'Sore',
+          exportLabel: `${d.slice(5)} (Sore)`,
+          sessionId: getDefaultSessionId(d, 'sore'),
+        });
+      } else if (view !== 'yearly') {
+        cols.push({
+          key: getDefaultSessionId(d, 'pagi'),
+          date: d,
+          slot: 'legacy',
+          shortDate,
+          slotBadge: '',
+          exportLabel: d.slice(5),
+          sessionId: `sess_${d}_Ibadah_Umum`,
+        });
+      }
+    }
+    return cols;
+  }, [view, currentWeek, sundays, relevantSessions, sessions, year]);
+
+  const getColPresentIds = (col: SessionCol) => col.session?.presentIds || [];
+  const totalByCol = (col: SessionCol) => getColPresentIds(col).length;
+  // Counts every session attended (so attending both Pagi & Sore in the same week = 2!)
   const totalByMember = (memberId: string) =>
-    dateCols.filter(d => getPresentSet(d).includes(memberId)).length;
+    sessionCols.filter(col => getColPresentIds(col).includes(memberId)).length;
+
+  // Accurate Weekly Average Attendance (sums Pagi + Sore within the same week, divided by active weeks)
+  const avgWeeklyAttendance = useMemo(() => {
+    const byWeek = new Map<string, number>();
+    for (const s of relevantSessions) {
+      const wKey = getWeekInfo(s.date).sundayDate;
+      byWeek.set(wKey, (byWeek.get(wKey) || 0) + (s.presentIds?.length || 0));
+    }
+    const vals = Array.from(byWeek.values());
+    if (vals.length === 0) return 0;
+    return Math.round(vals.reduce((sum, v) => sum + v, 0) / vals.length);
+  }, [relevantSessions]);
 
   const filteredMembers = useMemo(() =>
     members
@@ -3990,24 +4314,27 @@ function ReportSummary({
 
   // ─── Chart Data Preparation ──────────────────────────────────────────────
   const chartData = useMemo(() => {
-    let result = [];
+    let result: Array<any> = [];
     if (view === 'weekly') {
-      // Recent 8 weeks ending at or around currentWeek
+      // Recent 7 weeks ending around currentWeek (sums Pagi + Sore in each week)
       const weeksData = [];
       const baseDate = new Date(currentWeek.sundayDate);
-      
-      // Look back 6 weeks and ahead 1 week
+
       for (let i = -5; i <= 1; i++) {
         const target = new Date(baseDate);
         target.setDate(baseDate.getDate() + (i * 7));
         const wInfo = getWeekInfo(fmt(target));
-        const count = sessions
-          .filter(s => wInfo.dates.includes(s.date))
-          .reduce((sum, s) => sum + s.presentIds.length, 0);
+        const weekSess = sessions.filter(s => wInfo.dates.includes(s.date));
+        const count = weekSess.reduce((sum, s) => sum + (s.presentIds?.length || 0), 0);
+        const pagiCount = weekSess
+          .filter(s => getSessionSlot(s) === 'pagi' || getSessionSlot(s) === 'legacy')
+          .reduce((sum, s) => sum + (s.presentIds?.length || 0), 0);
+        const soreCount = weekSess
+          .filter(s => getSessionSlot(s) === 'sore')
+          .reduce((sum, s) => sum + (s.presentIds?.length || 0), 0);
 
         const isCurrent = wInfo.sundayDate === currentWeek.sundayDate;
 
-        // Count new members joined in this week window
         const newMembersCount = members.filter(m => {
           const jd = (m.joinDate || m.createdAt || '').slice(0, 10);
           return jd >= wInfo.monday && jd <= wInfo.sunday;
@@ -4019,50 +4346,68 @@ function ReportSummary({
           periodName: `Minggu (${wInfo.shortLabel})`,
           fullLabel: `Minggu: ${wInfo.label}`,
           hadir: count,
+          pagiCount: soreCount > 0 || weekSess.some(s => getSessionSlot(s) === 'pagi') ? pagiCount : 0,
+          soreCount,
           delta: 0,
           newMembers: newMembersCount,
           isCurrent,
           totalMembers: members.length,
           dateStr: wInfo.sundayDate,
+          weekSessions: weekSess,
         });
       }
       result = weeksData;
     } else if (view === 'monthly') {
-      // All Sundays in that month
-      result = dateCols.map(d => {
-        const count = totalByDate(d);
-        const parts = d.split('-');
+      // Per session in that month (shows Pagi & Sore separately when split!)
+      result = sessionCols.map(col => {
+        const count = totalByCol(col);
+        const parts = col.date.split('-');
         const dateObj = new Date(Number(parts[0]), Number(parts[1]) - 1, Number(parts[2]));
+        const label = col.slotBadge ? `${parts[2]}/${parts[1]} ${col.slotBadge}` : `${parts[2]}/${parts[1]}`;
 
-        // New members on that date
         const newMembersCount = members.filter(m => {
           const jd = (m.joinDate || m.createdAt || '').slice(0, 10);
-          return jd === d;
+          return jd === col.date;
         }).length;
 
         return {
-          key: d,
-          label: `${parts[2]}/${parts[1]}`,
-          periodName: `Ibadah ${parts[2]}/${parts[1]}`,
-          fullLabel: dateObj.toLocaleDateString('id-ID', { weekday: 'long', day: 'numeric', month: 'long', year: 'numeric' }),
+          key: col.key,
+          label,
+          periodName: `Ibadah ${label}`,
+          fullLabel: `${dateObj.toLocaleDateString('id-ID', { weekday: 'long', day: 'numeric', month: 'long', year: 'numeric' })}${col.slotBadge ? ` (${col.slotBadge})` : ''}`,
           hadir: count,
+          pagiCount: 0,
+          soreCount: 0,
           delta: 0,
           newMembers: newMembersCount,
-          isCurrent: d === selectedDate,
+          isCurrent: col.date === selectedDate,
           totalMembers: members.length,
-          dateStr: d,
+          dateStr: col.date,
+          slot: col.slot === 'legacy' ? 'pagi' : col.slot,
+          sessionId: col.sessionId,
         };
       });
     } else {
-      // Yearly: 12 months
+      // Yearly: 12 months (average weekly attendance per month, summing Pagi+Sore per week)
       const months = ['Jan', 'Feb', 'Mar', 'Apr', 'Mei', 'Jun', 'Jul', 'Agu', 'Sep', 'Okt', 'Nov', 'Des'];
       result = months.map((mName, idx) => {
         const mPrefix = `${year}-${pad2(idx + 1)}`;
         const mSessions = sessions.filter(s => s.date.startsWith(mPrefix));
-        const total = mSessions.reduce((sum, s) => sum + s.presentIds.length, 0);
-        const avg = mSessions.length > 0 ? Math.round(total / mSessions.length) : 0;
+        const byWeek = new Map<string, number>();
+        let pagiTotal = 0;
+        let soreTotal = 0;
+        for (const s of mSessions) {
+          const wKey = getWeekInfo(s.date).sundayDate;
+          const cnt = s.presentIds?.length || 0;
+          byWeek.set(wKey, (byWeek.get(wKey) || 0) + cnt);
+          const slot = getSessionSlot(s);
+          if (slot === 'sore') soreTotal += cnt;
+          else pagiTotal += cnt;
+        }
+        const weekCount = byWeek.size;
+        const total = mSessions.reduce((sum, s) => sum + (s.presentIds?.length || 0), 0);
+        const avg = weekCount > 0 ? Math.round(total / weekCount) : 0;
 
-        // New members in this month
         const newMembersCount = members.filter(m => {
           const jd = (m.joinDate || m.createdAt || '').slice(0, 7);
           return jd === mPrefix;
@@ -4074,6 +4419,8 @@ function ReportSummary({
           periodName: `Bulan ${mName}`,
           fullLabel: `Bulan ${monthLabel(year, idx + 1)}`,
           hadir: avg,
+          pagiCount: soreTotal > 0 ? pagiTotal : 0,
+          soreCount: soreTotal,
           delta: 0,
           newMembers: newMembersCount,
           sessionsCount: mSessions.length,
@@ -4083,14 +4430,14 @@ function ReportSummary({
       });
     }
 
-    // Calculate delta (kenaikan / penurunan) relative to previous period item
+    // Calculate delta relative to previous period item
     for (let i = 0; i < result.length; i++) {
       if (i > 0) {
         result[i].delta = result[i].hadir - result[i - 1].hadir;
       }
     }
     return result;
-  }, [view, currentWeek, sessions, dateCols, members, year, month, selectedDate]);
+  }, [view, currentWeek, sessions, sessionCols, members, year, month, selectedDate]);
 
   const avgAttendance = useMemo(() => {
     const valid = chartData.filter(d => d.hadir > 0);
@@ -4103,14 +4450,19 @@ function ReportSummary({
   }, [chartData]);
 
   const exportCSV = () => {
-    const header = ['No', 'Nama', ...dateCols.map(d => d.slice(5)), 'Total'];
+    const header = ['No', 'Nama', ...sessionCols.map(c => c.exportLabel), 'Total'];
     const rows = filteredMembers.map((m, i) => [
       i + 1,
       m.name,
-      ...dateCols.map(d => getPresentSet(d).includes(m.id) ? '1' : '-'),
+      ...sessionCols.map(c => getColPresentIds(c).includes(m.id) ? '1' : '-'),
       totalByMember(m.id),
     ]);
-    const totalRow = ['', 'TOTAL HADIR', ...dateCols.map(d => totalByDate(d)), ''];
+    const totalRow = [
+      '',
+      'TOTAL HADIR',
+      ...sessionCols.map(c => totalByCol(c)),
+      relevantSessions.reduce((s, sess) => s + (sess.presentIds?.length || 0), 0),
+    ];
     const csv = [header, ...rows, totalRow]
       .map(r => r.map(c => `"${c}"`).join(','))
       .join('\n');
@@ -4408,6 +4760,12 @@ function ReportSummary({
                     <span className="text-base font-extrabold text-gray-900">{item.hadir}</span>
                     <span className="text-[10px] text-gray-500 font-medium">hadir</span>
                   </div>
+                  {(item.pagiCount > 0 || item.soreCount > 0) && (
+                    <div className="mt-1 flex items-center gap-1.5 text-[10px]">
+                      <span className="px-1.5 py-0.2 rounded bg-amber-100/80 text-amber-800 font-semibold">P: {item.pagiCount || 0}</span>
+                      <span className="px-1.5 py-0.2 rounded bg-indigo-100/80 text-indigo-800 font-semibold">S: {item.soreCount || 0}</span>
+                    </div>
+                  )}
 
                   <div className="mt-1.5 pt-1.5 border-t border-gray-200/60 flex flex-col gap-1 text-[10px]">
                     <div className="flex items-center justify-between gap-1">
@@ -4435,21 +4793,21 @@ function ReportSummary({
                     </div>
 
                     {canEdit && item.dateStr && (
-                      <div className="pt-1.5 mt-0.5 border-t border-gray-200/50 flex items-center justify-end gap-1" onClick={e => e.stopPropagation()}>
+                      <div className="pt-1.5 mt-0.5 border-t border-gray-200/50 flex items-center justify-end gap-1 flex-wrap" onClick={e => e.stopPropagation()}>
                         {onSelectDate && (
                           <button
                             type="button"
-                            onClick={() => onSelectDate(item.dateStr!)}
+                            onClick={() => onSelectDate(item.dateStr!, item.slot)}
                             className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded bg-indigo-50 hover:bg-indigo-100 text-indigo-700 font-semibold text-[10px] cursor-pointer"
                             title={`Revisi absensi ${item.label}`}
                           >
                             <Edit size={10} /> Revisi
                           </button>
                         )}
-                        {item.hadir > 0 && onDeleteDate && (
+                        {item.hadir > 0 && item.sessionId && onDeleteSession && (
                           <button
                             type="button"
-                            onClick={() => onDeleteDate(item.dateStr!)}
+                            onClick={() => onDeleteSession(item.sessionId, item.dateStr!, item.label)}
                             className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded bg-rose-50 hover:bg-rose-100 text-rose-600 font-semibold text-[10px] cursor-pointer"
                             title={`Hapus data absensi ${item.label}`}
                           >
@@ -4506,14 +4864,14 @@ function ReportSummary({
                   : 'text-amber-700'
               }`}>
                 {reportStatusFilter === 'absen_hari_h' && (
-                  latestGeneralSession
-                    ? `Jemaat aktif Ibadah Umum yang tidak hadir pada sesi ${latestGeneralSession.date}.`
+                  latestGeneralDate
+                    ? `Jemaat aktif Ibadah Umum yang tidak hadir pada ${latestGeneralDate} (${hariHSessionFilter === 'pagi' ? 'Sesi Pagi' : hariHSessionFilter === 'sore' ? 'Sesi Sore' : hasLatestSplitSessions ? 'Pagi & Sore' : 'Ibadah Umum'}).`
                     : 'Jemaat aktif Ibadah Umum yang belum hadir pada sesi terbaru.'
                 )}
-                {reportStatusFilter === 'jarang_aktif' && 'Jemaat aktif Ibadah Umum yang tidak hadir 3 sesi berturut-turut.'}
+                {reportStatusFilter === 'jarang_aktif' && 'Jemaat aktif Ibadah Umum yang tidak hadir 3 minggu berturut-turut.'}
                 {reportStatusFilter === 'hadir_hari_h' && (
-                  latestGeneralSession
-                    ? `Jemaat aktif Ibadah Umum yang hadir pada sesi ${latestGeneralSession.date}.`
+                  latestGeneralDate
+                    ? `Jemaat aktif Ibadah Umum yang hadir pada ${latestGeneralDate} (${hariHSessionFilter === 'pagi' ? 'Sesi Pagi' : hariHSessionFilter === 'sore' ? 'Sesi Sore' : hasLatestSplitSessions ? 'Pagi &/atau Sore' : 'Ibadah Umum'}).`
                     : 'Jemaat aktif Ibadah Umum yang hadir pada sesi terbaru.'
                 )}
                 {reportStatusFilter === 'tidak_aktif' && 'Daftar jemaat berstatus tidak aktif atau visitor (tidak masuk hitungan absensi rutin).'}
@@ -4521,17 +4879,38 @@ function ReportSummary({
             </div>
           </div>
 
-          {/* Dropdown Filter Lengkap */}
-          <select
-            value={reportStatusFilter}
-            onChange={e => setReportStatusFilter(e.target.value as any)}
-            className="px-3 py-2 text-xs font-bold bg-white border border-gray-300 rounded-xl text-gray-800 shadow-2xs focus:outline-none focus:ring-2 focus:ring-blue-500 cursor-pointer"
-          >
-            <option value="absen_hari_h">Jemaat Absen (Hari H - Aktif IR)</option>
-            <option value="hadir_hari_h">Jemaat Hadir (Hari H - Aktif IR)</option>
-            <option value="jarang_aktif">Jemaat Jarang Aktif (3x Absen)</option>
-            <option value="tidak_aktif">Jemaat Tidak Aktif / Visitor</option>
-          </select>
+          <div className="flex items-center gap-2 flex-wrap">
+            {hasLatestSplitSessions && (reportStatusFilter === 'absen_hari_h' || reportStatusFilter === 'hadir_hari_h') && (
+              <div className="flex bg-white border border-gray-200 rounded-xl p-0.5 text-[11px] font-bold">
+                {(['all', 'pagi', 'sore'] as const).map(sOpt => (
+                  <button
+                    key={sOpt}
+                    type="button"
+                    onClick={() => setHariHSessionFilter(sOpt)}
+                    className={`px-2.5 py-1.5 rounded-lg transition-all cursor-pointer ${
+                      hariHSessionFilter === sOpt
+                        ? 'bg-blue-600 text-white shadow-2xs'
+                        : 'text-gray-600 hover:text-gray-900'
+                    }`}
+                  >
+                    {sOpt === 'all' ? 'Pagi & Sore' : sOpt === 'pagi' ? 'Pagi' : 'Sore'}
+                  </button>
+                ))}
+              </div>
+            )}
+
+            {/* Dropdown Filter Lengkap */}
+            <select
+              value={reportStatusFilter}
+              onChange={e => setReportStatusFilter(e.target.value as any)}
+              className="px-3 py-2 text-xs font-bold bg-white border border-gray-300 rounded-xl text-gray-800 shadow-2xs focus:outline-none focus:ring-2 focus:ring-blue-500 cursor-pointer"
+            >
+              <option value="absen_hari_h">Jemaat Absen (Hari H - Aktif IR)</option>
+              <option value="hadir_hari_h">Jemaat Hadir (Hari H - Aktif IR)</option>
+              <option value="jarang_aktif">Jemaat Jarang Aktif (3x Absen)</option>
+              <option value="tidak_aktif">Jemaat Tidak Aktif / Visitor</option>
+            </select>
+          </div>
         </div>
 
         {statusFilteredList.length === 0 ? (
@@ -4596,11 +4975,36 @@ function ReportSummary({
                             3x Berturut Absen
                           </span>
                         )}
-                        {reportStatusFilter === 'hadir_hari_h' && (
-                          <span className="text-[10px] text-emerald-700 font-semibold bg-emerald-50 px-1.5 py-0.5 rounded">
-                            Hadir
-                          </span>
-                        )}
+                        {reportStatusFilter === 'hadir_hari_h' && (() => {
+                          const inPagi = latestPagiSet.has(m.id);
+                          const inSore = latestSoreSet.has(m.id);
+                          if (hasLatestSplitSessions && inPagi && inSore) {
+                            return (
+                              <span className="text-[10px] text-emerald-800 font-bold bg-emerald-100 px-1.5 py-0.5 rounded">
+                                Pagi &amp; Sore (2x)
+                              </span>
+                            );
+                          }
+                          if (hasLatestSplitSessions && inPagi) {
+                            return (
+                              <span className="text-[10px] text-amber-800 font-semibold bg-amber-100/80 px-1.5 py-0.5 rounded">
+                                Hadir Pagi
+                              </span>
+                            );
+                          }
+                          if (hasLatestSplitSessions && inSore) {
+                            return (
+                              <span className="text-[10px] text-indigo-800 font-semibold bg-indigo-100/80 px-1.5 py-0.5 rounded">
+                                Hadir Sore
+                              </span>
+                            );
+                          }
+                          return (
+                            <span className="text-[10px] text-emerald-700 font-semibold bg-emerald-50 px-1.5 py-0.5 rounded">
+                              Hadir
+                            </span>
+                          );
+                        })()}
                         {reportStatusFilter === 'tidak_aktif' && (
                           <span className="text-[10px] text-red-700 font-semibold bg-red-50 px-1.5 py-0.5 rounded">
                             {m.status === 'visitor' || m.status === 'visitors' ? 'Visitor' : 'Tidak Aktif'}
@@ -4656,16 +5060,12 @@ function ReportSummary({
           <div className="text-xs text-blue-600 mt-1">Sesi Tersimpan</div>
         </div>
         <div className="bg-emerald-50 border border-emerald-100 rounded-xl p-4 text-center">
-          <div className="text-2xl font-bold text-emerald-700">
-            {relevantSessions.length > 0
-              ? Math.round(relevantSessions.reduce((s, sess) => s + sess.presentIds.length, 0) / relevantSessions.length)
-              : 0}
-          </div>
+          <div className="text-2xl font-bold text-emerald-700">{avgWeeklyAttendance}</div>
           <div className="text-xs text-emerald-600 mt-1">Rata-rata Hadir/Minggu</div>
         </div>
         <div className="bg-purple-50 border border-purple-100 rounded-xl p-4 text-center">
           <div className="text-2xl font-bold text-purple-700">
-            {relevantSessions.reduce((s, sess) => s + sess.presentIds.length, 0)}
+            {relevantSessions.reduce((s, sess) => s + (sess.presentIds?.length || 0), 0)}
           </div>
           <div className="text-xs text-purple-600 mt-1">Total Kehadiran</div>
         </div>
@@ -4678,32 +5078,43 @@ function ReportSummary({
             <tr className="bg-gray-50 border-b border-gray-200">
               <th className="sticky left-0 bg-gray-50 px-4 py-3 text-left text-xs font-semibold text-gray-500 w-10">No</th>
               <th className="sticky left-10 bg-gray-50 px-4 py-3 text-left text-xs font-semibold text-gray-500 min-w-40">Nama</th>
-              {dateCols.map(d => {
-                const hasSession = sessions.some(s => s.date === d && (s.presentIds || []).length > 0);
+              {sessionCols.map(col => {
+                const hasSession = Boolean(col.session && (col.session.presentIds || []).length > 0);
+                const targetSlot: WorshipSessionSlot = col.slot === 'sore' ? 'sore' : 'pagi';
+                const colTitle = col.slotBadge ? `${col.date} (${col.slotBadge})` : col.date;
                 return (
-                  <th key={d} className="px-3 py-3 text-center text-xs font-semibold text-gray-500 min-w-16">
+                  <th key={col.key} className="px-3 py-3 text-center text-xs font-semibold text-gray-500 min-w-20">
                     <div className="flex flex-col items-center gap-1">
-                      <div>{d.slice(5, 7)}/{d.slice(8)}</div>
-                      {view === 'yearly' && <div className="text-[10px] text-gray-400">{d.slice(0, 4)}</div>}
+                      <div>{col.date.slice(5, 7)}/{col.date.slice(8)}</div>
+                      {col.slotBadge && (
+                        <span className={`text-[10px] px-1.5 py-0.2 rounded-full font-bold ${
+                          col.slot === 'pagi'
+                            ? 'bg-amber-100 text-amber-800'
+                            : 'bg-indigo-100 text-indigo-800'
+                        }`}>
+                          {col.slotBadge}
+                        </span>
+                      )}
+                      {view === 'yearly' && <div className="text-[10px] text-gray-400">{col.date.slice(0, 4)}</div>}
                       {canEdit && (
                         <div className="flex items-center gap-1 mt-0.5">
                           {onSelectDate && (
                             <button
                               type="button"
-                              onClick={() => onSelectDate(d)}
+                              onClick={() => onSelectDate(col.date, targetSlot)}
                               className="px-1.5 py-0.5 rounded-md bg-indigo-50 hover:bg-indigo-100 text-indigo-700 transition-colors cursor-pointer flex items-center gap-0.5 text-[10px] font-semibold"
-                              title={`Buka & Edit Absensi tanggal ${d}`}
+                              title={`Buka & Edit Absensi ${colTitle}`}
                             >
                               <Edit size={10} />
                               <span className="hidden xl:inline">Edit</span>
                             </button>
                           )}
-                          {hasSession && onDeleteDate && (
+                          {hasSession && onDeleteSession && (
                             <button
                               type="button"
-                              onClick={() => onDeleteDate(d)}
+                              onClick={() => onDeleteSession(col.session!.id, col.date, col.slotBadge || 'Ibadah Umum')}
                               className="p-1 rounded bg-rose-50 hover:bg-rose-100 text-rose-600 transition-colors cursor-pointer"
-                              title={`Hapus data absensi tanggal ${d}`}
+                              title={`Hapus data absensi ${colTitle}`}
                             >
                               <Trash2 size={11} />
                             </button>
@@ -4719,11 +5130,11 @@ function ReportSummary({
           </thead>
           <tbody>
             {filteredMembers.length === 0 ? (
-              <tr><td colSpan={dateCols.length + 3} className="py-12 text-center text-gray-400">Belum ada data</td></tr>
+              <tr><td colSpan={sessionCols.length + 3} className="py-12 text-center text-gray-400">Belum ada data</td></tr>
             ) : (
               filteredMembers.map((m, i) => {
                 const total = totalByMember(m.id);
-                const pct = dateCols.length > 0 ? total / dateCols.length : 0;
+                const pct = sessionCols.length > 0 ? total / sessionCols.length : 0;
                 return (
                   <tr key={m.id} className={`border-b border-gray-50 hover:bg-gray-50 ${i % 2 === 0 ? '' : 'bg-gray-50/30'}`}>
                     <td className="sticky left-0 bg-inherit px-4 py-3 text-gray-400 text-xs">{i + 1}</td>
@@ -4744,39 +5155,43 @@ function ReportSummary({
                         <span className={`text-[9px] px-1.5 py-0.5 rounded-full font-bold border ${STATUS_STYLE[m.status || 'active'] || STATUS_STYLE.active}`}>
                           {STATUS_LABEL[m.status || 'active'] || m.status || 'Aktif'}
                         </span>
-                        {pct < 0.5 && dateCols.length >= 2 && (
+                        {pct < 0.5 && sessionCols.length >= 2 && (
                           <span title="Jarang hadir"><TrendingDown size={13} className="text-amber-500" /></span>
                         )}
                       </div>
                     </td>
-                    {dateCols.map(d => {
-                      const hadir = getPresentSet(d).includes(m.id);
+                    {sessionCols.map(col => {
+                      const hadir = getColPresentIds(col).includes(m.id);
                       return (
-                        <td key={d} className="px-3 py-3 text-center">
+                        <td key={col.key} className="px-3 py-3 text-center">
                           {hadir
                             ? <span className="text-emerald-600 font-bold">✓</span>
                             : <span className="text-gray-300">–</span>}
                         </td>
                       );
                     })}
-                    <td className="px-4 py-3 text-center font-bold text-blue-700">{total}</td>
+                    <td className="px-4 py-3 text-center font-bold text-blue-700">
+                      <span className={total >= 2 && view === 'weekly' ? 'inline-flex items-center px-2 py-0.5 rounded-full bg-emerald-100 text-emerald-800 text-xs font-extrabold' : ''}>
+                        {total}
+                      </span>
+                    </td>
                   </tr>
                 );
               })
             )}
           </tbody>
-          {dateCols.length > 0 && (
+          {sessionCols.length > 0 && (
             <tfoot>
               <tr className="bg-gray-100 border-t-2 border-gray-200">
                 <td className="px-4 py-3" />
                 <td className="px-4 py-3 text-xs font-bold text-gray-700">TOTAL HADIR</td>
-                {dateCols.map(d => (
-                  <td key={d} className="px-3 py-3 text-center text-xs font-bold text-emerald-700">
-                    {totalByDate(d)}
+                {sessionCols.map(col => (
+                  <td key={col.key} className="px-3 py-3 text-center text-xs font-bold text-emerald-700">
+                    {totalByCol(col)}
                   </td>
                 ))}
                 <td className="px-4 py-3 text-center text-xs font-bold text-blue-700">
-                  {relevantSessions.reduce((s, sess) => s + sess.presentIds.length, 0)}
+                  {relevantSessions.reduce((s, sess) => s + (sess.presentIds?.length || 0), 0)}
                 </td>
               </tr>
             </tfoot>
@@ -4807,9 +5222,26 @@ function ReportSummary({
                   {STATUS_LABEL[m.status || 'active'] || m.status || 'Aktif'}
                 </span>
               </div>
-              <span className="text-sm font-bold text-blue-700 flex-shrink-0">{total} hadir</span>
+              <span className={`text-sm font-bold flex-shrink-0 ${total >= 2 && view === 'weekly' ? 'px-2 py-0.5 rounded-full bg-emerald-100 text-emerald-800 text-xs' : 'text-blue-700'}`}>
+                {total} hadir
+              </span>
             </div>
-            <div className="flex gap-2 mt-2 overflow-x-auto pb-1">{dateCols.map(d => <div key={d} className="min-w-14 text-center rounded-lg bg-gray-50 px-2 py-1.5"><p className="text-[10px] text-gray-400">{d.slice(5)}</p><p className={getPresentSet(d).includes(m.id) ? 'text-emerald-600 font-bold' : 'text-gray-300'}>{getPresentSet(d).includes(m.id) ? '✓' : '–'}</p></div>)}</div>
+            <div className="flex gap-2 mt-2 overflow-x-auto pb-1">
+              {sessionCols.map(col => {
+                const hadir = getColPresentIds(col).includes(m.id);
+                return (
+                  <div key={col.key} className="min-w-16 text-center rounded-lg bg-gray-50 px-2 py-1.5">
+                    <p className="text-[10px] text-gray-400 leading-tight">{col.date.slice(5)}</p>
+                    {col.slotBadge && (
+                      <p className={`text-[9px] font-bold ${col.slot === 'pagi' ? 'text-amber-700' : 'text-indigo-700'}`}>
+                        {col.slotBadge}
+                      </p>
+                    )}
+                    <p className={hadir ? 'text-emerald-600 font-bold' : 'text-gray-300'}>{hadir ? '✓' : '–'}</p>
+                  </div>
+                );
+              })}
+            </div>
           </article>;
         })}
       </div>
@@ -4848,6 +5280,7 @@ export default function AttendanceManagement() {
 
   const todayStr = useMemo(() => fmt(new Date()), []);
   const [selectedDate, setSelectedDate] = useState(todayStr);
+  const [selectedSlot, setSelectedSlot] = useState<WorshipSessionSlot>('pagi');
   // Track which session was unlocked for editing via Laporan tab
   const [unlockedSessionId, setUnlockedSessionId] = useState<string | null>(null);
 
@@ -4983,6 +5416,8 @@ export default function AttendanceManagement() {
           canEdit={canEdit}
           date={selectedDate}
           setDate={setSelectedDate}
+          sessionSlot={selectedSlot}
+          setSessionSlot={setSelectedSlot}
           onGoToReport={() => setTab('report')}
           unlockedSessionId={unlockedSessionId}
           onUnlockSession={(sid) => setUnlockedSessionId(sid)}
@@ -4993,40 +5428,30 @@ export default function AttendanceManagement() {
           members={members}
           sessions={sessions}
           canEdit={canEdit}
-          onSelectDate={(date) => {
-            const targetSessionId = `sess_${date}_Ibadah_Umum`;
+          onSelectDate={(date, slot = 'pagi') => {
+            const matched = findSessionForDateAndSlot(sessions, date, slot);
+            const targetSessionId = matched?.id || getDefaultSessionId(date, slot);
             setSelectedDate(date);
+            setSelectedSlot(slot);
             setUnlockedSessionId(targetSessionId);
             setTab('input');
           }}
-          onDeleteDate={async (date) => {
+          onDeleteSession={async (sessionId, date, label) => {
             if (!canEdit) return;
-            const confirmMsg = `Hapus data absensi Ibadah Umum untuk tanggal ${date}?\nSemua centang kehadiran pada tanggal ini akan dibersihkan dari database.`;
+            const confirmMsg = `Hapus data absensi ${SERVICE_TYPE} (${label}) untuk tanggal ${date}?\nCentang kehadiran pada sesi ini akan dibersihkan dari database (sesi lain pada tanggal yang sama tidak ikut terhapus).`;
             if (!window.confirm(confirmMsg)) return;
 
             try {
-              const targetSessionId = `sess_${date}_Ibadah_Umum`;
-              const key = `attendance_session:${targetSessionId}`;
+              const key = `attendance_session:${sessionId}`;
               await supabaseAdmin.from(KV).delete().eq('key', key);
-
-              // Also check any alternative keys for this date if any
-              const { data: allSess } = await supabaseAdmin.from(KV).select('key, value').like('key', 'attendance_session:%');
-              if (allSess && Array.isArray(allSess)) {
-                for (const row of allSess) {
-                  const val = row.value as any;
-                  if (val && val.date === date) {
-                    await supabaseAdmin.from(KV).delete().eq('key', row.key);
-                  }
-                }
-              }
 
               await trackActivity(
                 'RESET_ATTENDANCE',
                 'Absensi',
-                `Menghapus data absensi Ibadah Umum tanggal ${date}`
+                `Menghapus data absensi ${SERVICE_TYPE} (${label}) tanggal ${date}`
               );
 
-              setSessions(prev => prev.filter(s => s.date !== date && s.id !== targetSessionId));
+              setSessions(prev => prev.filter(s => s.id !== sessionId));
               loadData(true);
             } catch (err: any) {
               alert(`Gagal menghapus absensi: ${err.message || 'Terjadi kesalahan'}`);

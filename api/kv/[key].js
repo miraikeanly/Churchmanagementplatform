@@ -178,7 +178,9 @@ export default async function handler(req, res) {
       if (key.startsWith('attendance_session:')) {
         const sessDate = newValObj.date || oldValObj.date || key.replace('attendance_session:', '');
         const sessService = newValObj.serviceType || oldValObj.serviceType || 'Ibadah';
-        entityName = `Absensi ${sessService} (${sessDate})`;
+        const sessSlot = newValObj.sessionSlot || oldValObj.sessionSlot || (key.endsWith('_Pagi') ? 'pagi' : key.endsWith('_Sore') ? 'sore' : '');
+        const slotSuffix = sessSlot === 'pagi' ? ' - Pagi' : sessSlot === 'sore' ? ' - Sore' : '';
+        entityName = `Absensi ${sessService}${slotSuffix} (${sessDate})`;
       } else {
         entityName = key.split(':').slice(1).join(':') || 'Data';
       }
