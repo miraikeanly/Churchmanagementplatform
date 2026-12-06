@@ -21,7 +21,11 @@ import {
   getRecentKomisiSessions,
   getRecentAuditLogs,
   getSystemHealth,
-  getNewAlerts
+  getNewAlerts,
+  updateWaBotHeartbeat,
+  getNextQueuedBlastJob,
+  getBlastJobByKey,
+  updateBlastJob
 } from './db-queries.js';
 import {
   formatMainMenu,
@@ -130,8 +134,10 @@ async function startBot() {
         console.error('Gagal mengambil initial audit ID:', e);
       }
 
-      // Mulai loop pengecekan notifikasi perubahan data otomatis (Push Alert)
+      // Mulai loop pengecekan notifikasi perubahan data otomatis (Push Alert) & WA Blast
       startRealtimeAlertWatcher();
+      startWaBlastWatcher();
+      updateWaBotHeartbeat(true, sock?.user?.id || '').catch(() => {});
     }
   });
 
@@ -322,6 +328,97 @@ function startRealtimeAlertWatcher() {
       console.error('Error saat memeriksa alert realtime:', err.message);
     }
   }, CHECK_INTERVAL_MS);
+}
+
+/**
+ * Loop background untuk mengirim antrean WA Blast dari Admin Dashboard
+ */
+let isBlastRunning = false;
+let blastWatcherStarted = false;
+function startWaBlastWatcher() {
+  if (blastWatcherStarted) return;
+  blastWatcherStarted = true;
+
+  // Refresh heartbeat setiap 60 detik
+  setInterval(() => {
+    if (sock) {
+      updateWaBotHeartbeat(true, sock?.user?.id || '').catch(() => {});
+    }
+  }, 60000);
+
+  // Cek antrean WA Blast setiap 5 detik
+  setInterval(async () => {
+    if (!sock || isBlastRunning) return;
+    isBlastRunning = true;
+
+    try {
+      const nextJobRow = await getNextQueuedBlastJob();
+      if (!nextJobRow) {
+        isBlastRunning = false;
+        return;
+      }
+
+      const jobKey = nextJobRow.key;
+      const job = { ...nextJobRow.value };
+      const recipients = Array.isArray(job.recipients) ? job.recipients : [];
+      console.log(`📢 [WA BLAST] Memulai blast "${job.id}" ke ${recipients.length} nomor...`);
+
+      job.status = 'processing';
+      job.startedAt = new Date().toISOString();
+      job.sentCount = job.sentCount || 0;
+      job.failedCount = job.failedCount || 0;
+      job.failedItems = Array.isArray(job.failedItems) ? job.failedItems : [];
+      await updateBlastJob(jobKey, job);
+
+      for (let i = 0; i < recipients.length; i++) {
+        // Cek apakah job dibatalkan oleh admin
+        if (i % 3 === 0) {
+          const latest = await getBlastJobByKey(jobKey);
+          if (latest?.status === 'cancelled') {
+            console.log(`🛑 [WA BLAST] Blast "${job.id}" dibatalkan oleh admin.`);
+            break;
+          }
+        }
+
+        const r = recipients[i];
+        const norm = normalizePhone(r.phone);
+        if (!norm || norm.length < 9) {
+          job.failedCount += 1;
+          job.failedItems.push({ name: r.name, phone: r.phone, reason: 'Nomor tidak valid' });
+        } else {
+          try {
+            const text = String(job.message || '').replace(/\{nama\}/gi, r.name || 'Saudara/i');
+            await sendBotMessage(`${norm}@s.whatsapp.net`, { text });
+            job.sentCount += 1;
+          } catch (sendErr) {
+            job.failedCount += 1;
+            job.failedItems.push({ name: r.name, phone: r.phone, reason: sendErr?.message || 'Gagal kirim' });
+          }
+        }
+
+        if (i % 3 === 0 || i === recipients.length - 1) {
+          await updateBlastJob(jobKey, job);
+        }
+
+        // Jeda aman 1.8 detik antar pesan agar akun WA aman dari rate-limit
+        if (i < recipients.length - 1) {
+          await new Promise(res => setTimeout(res, 1800));
+        }
+      }
+
+      const finalCheck = await getBlastJobByKey(jobKey);
+      if (finalCheck?.status !== 'cancelled') {
+        job.status = 'completed';
+        job.completedAt = new Date().toISOString();
+        await updateBlastJob(jobKey, job);
+        console.log(`✅ [WA BLAST] Selesai "${job.id}": ${job.sentCount} terkirim, ${job.failedCount} gagal.`);
+      }
+    } catch (err) {
+      console.error('❌ [WA BLAST] Error:', err?.message || err);
+    } finally {
+      isBlastRunning = false;
+    }
+  }, 5000);
 }
 
 // Start bot

@@ -13,6 +13,7 @@ import FinanceManagement from '../modules/FinanceManagement';
 import InventoryManagement from '../modules/InventoryManagement';
 import UserManagement from '../modules/UserManagement';
 import AnnouncementManagement from '../modules/AnnouncementManagement';
+import WaBlastManagement from '../modules/WaBlastManagement';
 import PelayanManagement from '../modules/PelayanManagement';
 import GalleryManagement from '../modules/GalleryManagement';
 import TeamManagement from '../modules/TeamManagement';
@@ -248,6 +249,20 @@ export default function SuperAdminDashboard() {
     ? allSubKeuanganItems
     : allSubKeuanganItems.filter(sub => allowedKeuanganIds.includes(sub.key));
 
+  const isPengumumanActive = ['pengumuman', 'blastWa'].includes(activeTab);
+  const [pengumumanMenuOpen, setPengumumanMenuOpen] = useState(true);
+
+  useEffect(() => {
+    if (isPengumumanActive) {
+      setPengumumanMenuOpen(true);
+    }
+  }, [isPengumumanActive]);
+
+  const subPengumumanItems = [
+    { label: 'Kelola Pengumuman', key: 'pengumuman', icon: Megaphone },
+    { label: 'Blast WA',          key: 'blastWa',    icon: MessageSquare },
+  ];
+
   const navItems = [
     { label: 'Dashboard',         key: 'dashboard',        visible: true },
     { label: 'User Management',   key: 'userManagement',   visible: isSuperAdmin },
@@ -259,7 +274,7 @@ export default function SuperAdminDashboard() {
     { label: 'Keuangan',          key: 'keuangan',         visible: isSuperAdmin || Boolean(permissions.viewKeuangan || permissions.editKeuangan), isDropdown: true },
     { label: 'Inventaris',        key: 'inventaris',       visible: isSuperAdmin || Boolean(permissions.viewInventaris || permissions.editInventaris) },
     { label: 'Pelayan',           key: 'pelayan',          visible: isSuperAdmin || Boolean(permissions.viewPelayan || permissions.editPelayan) },
-    { label: 'Pengumuman',        key: 'pengumuman',       visible: isSuperAdmin || Boolean(permissions.viewPengumuman || permissions.editPengumuman) },
+    { label: 'Pengumuman',        key: 'pengumuman',       visible: isSuperAdmin || Boolean(permissions.viewPengumuman || permissions.editPengumuman), isDropdown: true },
     { label: 'Galeri Foto',       key: 'galeri',           visible: isSuperAdmin || Boolean(permissions.viewGaleri || permissions.editGaleri) },
     { label: 'Komisi',            key: 'komisi',           visible: isSuperAdmin || Boolean(permissions.viewKomisi || permissions.editKomisi || (permissions.allowedKomisi && permissions.allowedKomisi.length > 0) || (permissions.komisiLeaderOf && permissions.komisiLeaderOf.length > 0)) },
     { label: 'Jadwal Pelayanan',  key: 'jadwal',           visible: isSuperAdmin || Boolean(permissions.viewJadwal || permissions.editJadwal) },
@@ -270,13 +285,15 @@ export default function SuperAdminDashboard() {
   const getActiveLabel = () => {
     const subMatch = subKeuanganItems.find(s => s.key === activeTab);
     if (subMatch) return `Keuangan > ${subMatch.label}`;
+    const subPengMatch = subPengumumanItems.find(s => s.key === activeTab);
+    if (subPengMatch) return `Pengumuman > ${subPengMatch.label}`;
     return navItems.find(n => n.key === activeTab)?.label ?? 'Dashboard';
   };
   const currentLabel = getActiveLabel();
 
   // Guard: if user lands on an unpermitted tab, redirect to dashboard
   useEffect(() => {
-    const validKeys = [...navItems.map(n => n.key), ...subKeuanganItems.map(s => s.key)];
+    const validKeys = [...navItems.map(n => n.key), ...subKeuanganItems.map(s => s.key), ...subPengumumanItems.map(s => s.key)];
     if (validKeys.length > 0 && !validKeys.includes(activeTab)) {
       setActiveTab('dashboard');
     }
@@ -420,6 +437,67 @@ export default function SuperAdminDashboard() {
                   {keuanganMenuOpen && (sidebarOpen || mobileDrawerOpen) && (
                     <div className="pl-3 pr-1 py-1 space-y-1 border-l-2 border-white/20 ml-4 my-1">
                       {subKeuanganItems.map(sub => {
+                        const SubIcon = sub.icon;
+                        const isSubActive = activeTab === sub.key;
+                        return (
+                          <button
+                            key={sub.key}
+                            onClick={() => {
+                              setActiveTab(sub.key);
+                              setMobileDrawerOpen(false);
+                            }}
+                            className={`w-full flex items-center gap-2.5 px-3 py-2 min-h-[38px] rounded-lg text-xs font-semibold transition-all duration-150 active:scale-[0.98]
+                              ${isSubActive
+                                ? 'bg-white text-blue-900 shadow-sm font-bold'
+                                : 'text-white/75 hover:bg-white/10 hover:text-white'
+                              }`}
+                          >
+                            <span className={`text-[10px] ${isSubActive ? 'text-blue-900' : 'text-white/50'}`}>&gt;</span>
+                            <SubIcon size={14} className="flex-shrink-0 opacity-80" />
+                            <span className="truncate">{sub.label}</span>
+                          </button>
+                        );
+                      })}
+                    </div>
+                  )}
+                </div>
+              );
+            }
+
+            if (item.key === 'pengumuman') {
+              return (
+                <div key="pengumuman-group" className="space-y-0.5">
+                  <button
+                    onClick={() => {
+                      if (!sidebarOpen && !mobileDrawerOpen) {
+                        setSidebarOpen(true);
+                        setPengumumanMenuOpen(true);
+                        return;
+                      }
+                      setPengumumanMenuOpen(prev => !prev);
+                      if (!isPengumumanActive) {
+                        setActiveTab('pengumuman');
+                      }
+                    }}
+                    title={(!sidebarOpen && !mobileDrawerOpen) ? 'Pengumuman' : undefined}
+                    className={`w-full flex items-center gap-3 px-3 py-3 min-h-[46px] rounded-xl text-sm font-medium transition-all duration-150 group active:scale-[0.98]
+                      ${isPengumumanActive ? 'bg-white/15 text-white shadow-xs' : 'text-white/70 hover:bg-white/10 hover:text-white'}`}
+                  >
+                    <Icon size={18} className="flex-shrink-0" />
+                    {(sidebarOpen || mobileDrawerOpen) && (
+                      <>
+                        <span className="flex-1 text-left truncate">Pengumuman</span>
+                        <ChevronDown
+                          size={15}
+                          className={`opacity-70 transition-transform duration-200 ${pengumumanMenuOpen ? 'rotate-180' : ''}`}
+                        />
+                      </>
+                    )}
+                  </button>
+
+                  {pengumumanMenuOpen && (sidebarOpen || mobileDrawerOpen) && (
+                    <div className="pl-3 pr-1 py-1 space-y-1 border-l-2 border-white/20 ml-4 my-1">
+                      {subPengumumanItems.map(sub => {
                         const SubIcon = sub.icon;
                         const isSubActive = activeTab === sub.key;
                         return (
@@ -919,6 +997,7 @@ export default function SuperAdminDashboard() {
           {activeTab === 'inventaris'       && <div className="overflow-y-auto"><div className="p-4 md:p-6"><InventoryManagement /></div></div>}
           {activeTab === 'pelayan'          && <PelayanManagement />}
           {activeTab === 'pengumuman'       && <div className="overflow-y-auto"><div className="p-4 md:p-6"><AnnouncementManagement /></div></div>}
+          {activeTab === 'blastWa'          && <div className="overflow-y-auto"><div className="p-4 md:p-6"><WaBlastManagement /></div></div>}
           {activeTab === 'galeri'           && <div className="overflow-y-auto"><div className="p-4 md:p-6"><GalleryManagement /></div></div>}
           {activeTab === 'komisi'           && <div className="overflow-y-auto"><div className="p-4 md:p-6"><KomisiManagement /></div></div>}
           {activeTab === 'jadwal'           && <ScheduleManagement />}

@@ -315,3 +315,52 @@ export async function getNewAlerts(lastSeenId) {
 
   return { latestId, alerts };
 }
+
+/**
+ * Update heartbeat status bot WA di app_kv agar Admin Dashboard tahu bot sedang online
+ */
+export async function updateWaBotHeartbeat(connected, phone = '') {
+  const payload = {
+    connected: Boolean(connected),
+    phone,
+    updatedAt: new Date().toISOString(),
+  };
+  await sql`
+    INSERT INTO app_kv (key, value, updated_at)
+    VALUES ('wa_blast:bot_status', ${JSON.stringify(payload)}::jsonb, NOW())
+    ON CONFLICT (key) DO UPDATE SET value = EXCLUDED.value, updated_at = NOW()
+  `;
+}
+
+/**
+ * Ambil 1 job WA Blast yang sedang antre (status = 'queued')
+ */
+export async function getNextQueuedBlastJob() {
+  const rows = await sql`
+    SELECT key, value FROM app_kv
+    WHERE key LIKE 'wa_blast:job:%'
+      AND value->>'status' = 'queued'
+    ORDER BY (value->>'createdAt') ASC
+    LIMIT 1
+  `;
+  return rows[0] || null;
+}
+
+/**
+ * Ambil status terbaru sebuah job WA Blast (untuk cek apakah dibatalkan admin)
+ */
+export async function getBlastJobByKey(key) {
+  const rows = await sql`SELECT key, value FROM app_kv WHERE key = ${key} LIMIT 1`;
+  return rows[0]?.value || null;
+}
+
+/**
+ * Simpan update progress job WA Blast ke app_kv
+ */
+export async function updateBlastJob(key, valueObj) {
+  await sql`
+    UPDATE app_kv
+    SET value = ${JSON.stringify(valueObj)}::jsonb, updated_at = NOW()
+    WHERE key = ${key}
+  `;
+}
