@@ -1,4 +1,4 @@
-import { useState, useEffect, useMemo } from 'react';
+import { useState, useEffect, useMemo, useRef } from 'react';
 import { EdgeKV as supabaseAdmin } from '../../../lib/edgeKvClient';
 import { api } from '../../../lib/api';
 import { useAuth } from '../../contexts/AuthContext';
@@ -67,6 +67,7 @@ export default function WaBlastManagement() {
   const [message, setMessage] = useState('');
   const [sendMode, setSendMode] = useState<'all' | 'custom'>('all');
   const [selectedIds, setSelectedIds] = useState<Set<string>>(new Set());
+  const hasInitializedSelectionRef = useRef(false);
   const [search, setSearch] = useState('');
   const [pksFilter, setPksFilter] = useState<string>('all');
   const [sending, setSending] = useState(false);
@@ -116,8 +117,11 @@ export default function WaBlastManagement() {
       setMembers(list);
       setNoPhoneCount(withoutPhone);
 
-      // Default select all on first load
-      setSelectedIds(prev => (prev.size === 0 && list.length > 0 ? new Set(list.map(m => m.id)) : prev));
+      // Default select all ONLY once on initial load (never override if user clicked Hapus)
+      if (!hasInitializedSelectionRef.current && list.length > 0) {
+        hasInitializedSelectionRef.current = true;
+        setSelectedIds(new Set(list.map(m => m.id)));
+      }
 
       const jobList: BlastJob[] = (jobRows || [])
         .map((r: any) => r.value as BlastJob)
