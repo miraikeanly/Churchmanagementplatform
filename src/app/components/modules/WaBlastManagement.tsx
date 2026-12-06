@@ -1,11 +1,12 @@
 import { useState, useEffect, useMemo } from 'react';
 import { EdgeKV as supabaseAdmin } from '../../../lib/edgeKvClient';
+import { api } from '../../../lib/api';
 import { useAuth } from '../../contexts/AuthContext';
 import { trackActivity } from '../../../lib/auditLogger';
 import {
   Send, Users, Search, CheckSquare, Square, Loader2, CheckCircle2,
   AlertTriangle, MessageSquare, Clock, RefreshCw, X, Sparkles, Megaphone,
-  Wifi, WifiOff, StopCircle, Trash2
+  Wifi, WifiOff, StopCircle, Trash2, Settings, Globe
 } from 'lucide-react';
 
 const KV = 'kv_store_561004a0';
@@ -71,6 +72,13 @@ export default function WaBlastManagement() {
   const [sending, setSending] = useState(false);
   const [notice, setNotice] = useState<{ type: 'success' | 'error'; text: string } | null>(null);
 
+  // Cloud API Config (for 100% automatic web sending without terminal)
+  const [showSettings, setShowSettings] = useState(false);
+  const [waProvider, setWaProvider] = useState<'fonnte' | 'wablas' | 'custom' | 'bot'>('fonnte');
+  const [waToken, setWaToken] = useState('');
+  const [waCustomUrl, setWaCustomUrl] = useState('');
+  const [savingConfig, setSavingConfig] = useState(false);
+
   const canSend =
     user?.role === 'super_admin' ||
     Boolean(user?.permissions?.editPengumuman || user?.permissions?.viewPengumuman);
@@ -78,13 +86,14 @@ export default function WaBlastManagement() {
   const loadAll = async (silent = false) => {
     if (!silent) setLoading(true);
     try {
-      const [{ data: d1 }, { data: d2 }, { data: jobRows }, { data: statusRow }, { data: annRows }] =
+      const [{ data: d1 }, { data: d2 }, { data: jobRows }, { data: statusRow }, { data: annRows }, { data: cfgRow }] =
         await Promise.all([
           supabaseAdmin.from(KV).select('key,value').like('key', 'congregation:member:%'),
           supabaseAdmin.from(KV).select('key,value').like('key', 'member:%'),
           supabaseAdmin.from(KV).select('key,value').like('key', 'wa_blast:job:%'),
           supabaseAdmin.from(KV).select('value').eq('key', 'wa_blast:bot_status').maybeSingle(),
           supabaseAdmin.from(KV).select('key,value').like('key', 'announcement:%'),
+          supabaseAdmin.from(KV).select('value').eq('key', 'wa_blast:config').maybeSingle(),
         ]);
 
       const byId = new Map<string, BlastMember>();
@@ -126,6 +135,13 @@ export default function WaBlastManagement() {
 
       if (statusRow?.value) {
         setBotStatus(statusRow.value as BotStatus);
+      }
+
+      if (cfgRow?.value) {
+        const c = cfgRow.value as any;
+        if (c.provider) setWaProvider(c.provider);
+        if (c.apiToken !== undefined) setWaToken(c.apiToken);
+        if (c.customUrl !== undefined) setWaCustomUrl(c.customUrl);
       }
 
       const annList: AnnouncementItem[] = (annRows || [])
@@ -250,23 +266,63 @@ export default function WaBlastManagement() {
         value: job,
       });
 
+      // Trigger direct serverless web send (no terminal needed if Cloud API is configured)
+      const res: any = await api('/api/wa-blast/send', {
+        method: 'POST',
+        body: JSON.stringify({ jobId: id }),
+      }).catch(() => ({ mode: 'queued_for_bot' }));
+
       await trackActivity(
         'CREATE_WA_BLAST',
         'Pengumuman',
         `Mengirim Blast WA ke ${targetRecipients.length} nomor jemaat`
       );
 
-      setNotice({
-        type: 'success',
-        text: isBotOnline
-          ? `Blast WA ke ${targetRecipients.length} nomor masuk antrean & sedang dikirim otomatis oleh Bot WA!`
-          : `Blast WA ke ${targetRecipients.length} nomor tersimpan di antrean. Akan otomatis terkirim begitu Bot WA aktif.`,
-      });
+      if (res?.mode && res.mode !== 'queued_for_bot') {
+        setNotice({
+          type: 'success',
+          text: `Blast WA selesai dikirim langsung dari web! (${res.sentCount || 0} terkirim${res.failedCount ? `, ${res.failedCount} gagal` : ''})`,
+        });
+      } else {
+        setNotice({
+          type: 'success',
+          text: isBotOnline
+            ? `Blast WA ke ${targetRecipients.length} nomor masuk antrean & sedang dikirim otomatis oleh Bot WA!`
+            : `Blast WA ke ${targetRecipients.length} nomor tersimpan di antrean. Akan otomatis terkirim begitu Bot WA aktif (atau atur API Cloud di Pengaturan agar langsung terkirim tanpa terminal).`,
+        });
+      }
       await loadAll(true);
     } catch (err: any) {
       setNotice({ type: 'error', text: err?.message || 'Gagal membuat antrean Blast WA.' });
     } finally {
       setSending(false);
+    }
+  };
+
+  const handleSaveConfig = async () => {
+    setSavingConfig(true);
+    try {
+      await supabaseAdmin.from(KV).upsert({
+        key: 'wa_blast:config',
+        value: {
+          provider: waProvider,
+          apiToken: waToken.trim(),
+          customUrl: waCustomUrl.trim(),
+          updatedAt: new Date().toISOString(),
+        },
+        updated_at: new Date().toISOString(),
+      });
+      setShowSettings(false);
+      setNotice({
+        type: 'success',
+        text: waProvider !== 'bot' && waToken.trim()
+          ? `Pengaturan API Cloud (${waProvider.toUpperCase()}) tersimpan! Blast WA sekarang langsung terkirim dari web tanpa perlu buka terminal.`
+          : 'Pengaturan mode Bot WA tersimpan.',
+      });
+    } catch (err: any) {
+      setNotice({ type: 'error', text: err?.message || 'Gagal menyimpan pengaturan.' });
+    } finally {
+      setSavingConfig(false);
     }
   };
 
@@ -307,16 +363,32 @@ export default function WaBlastManagement() {
         </div>
 
         <div className="flex items-center gap-2 flex-wrap">
-          <div
-            className={`inline-flex items-center gap-2 px-3 py-1.5 rounded-xl text-xs font-bold border ${
-              isBotOnline
-                ? 'bg-emerald-50 text-emerald-800 border-emerald-200'
-                : 'bg-amber-50 text-amber-800 border-amber-200'
-            }`}
+          {waProvider !== 'bot' && waToken.trim() ? (
+            <div className="inline-flex items-center gap-2 px-3 py-1.5 rounded-xl text-xs font-bold border bg-emerald-50 text-emerald-800 border-emerald-200">
+              <Globe size={14} className="text-emerald-600" />
+              <span>Auto Web API ({waProvider.toUpperCase()}) Aktif · Tanpa Terminal</span>
+            </div>
+          ) : (
+            <div
+              className={`inline-flex items-center gap-2 px-3 py-1.5 rounded-xl text-xs font-bold border ${
+                isBotOnline
+                  ? 'bg-emerald-50 text-emerald-800 border-emerald-200'
+                  : 'bg-amber-50 text-amber-800 border-amber-200'
+              }`}
+            >
+              {isBotOnline ? <Wifi size={14} className="text-emerald-600" /> : <WifiOff size={14} className="text-amber-600" />}
+              <span>{isBotOnline ? 'Bot WA Terhubung' : 'Bot WA Offline (Perlu API / Bot)'}</span>
+            </div>
+          )}
+          <button
+            type="button"
+            onClick={() => setShowSettings(s => !s)}
+            className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl border border-gray-200 bg-white hover:bg-gray-50 text-xs font-bold text-gray-700 cursor-pointer"
+            title="Atur Pengiriman Otomatis Tanpa Terminal"
           >
-            {isBotOnline ? <Wifi size={14} className="text-emerald-600" /> : <WifiOff size={14} className="text-amber-600" />}
-            <span>{isBotOnline ? 'Bot WA Terhubung' : 'Bot WA Offline (Antrean Aman)'}</span>
-          </div>
+            <Settings size={14} className="text-blue-600" />
+            <span>Pengaturan API</span>
+          </button>
           <button
             type="button"
             onClick={() => loadAll(false)}
@@ -327,6 +399,71 @@ export default function WaBlastManagement() {
           </button>
         </div>
       </div>
+
+      {showSettings && (
+        <div className="bg-blue-50/60 border border-blue-200 rounded-2xl p-4 sm:p-5 space-y-3">
+          <div className="flex items-center justify-between">
+            <div>
+              <h3 className="text-sm font-bold text-blue-950">Pengaturan Kirim Otomatis dari Web (Tanpa Terminal)</h3>
+              <p className="text-xs text-blue-800/80 mt-0.5">
+                Masukkan Token API WhatsApp Gateway (misal Fonnte / Wablas) agar Blast WA langsung terkirim dari web server 24/7 tanpa perlu buka terminal.
+              </p>
+            </div>
+            <button onClick={() => setShowSettings(false)} className="p-1 text-blue-700 hover:bg-blue-100 rounded-lg cursor-pointer">
+              <X size={16} />
+            </button>
+          </div>
+          <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
+            <div>
+              <label className="text-[11px] font-bold text-gray-700 block mb-1">Metode Pengiriman</label>
+              <select
+                value={waProvider}
+                onChange={e => setWaProvider(e.target.value as any)}
+                className="w-full px-3 py-2 text-xs border border-gray-200 rounded-xl bg-white"
+              >
+                <option value="fonnte">Fonnte API (Otomatis dari Web)</option>
+                <option value="wablas">Wablas API (Otomatis dari Web)</option>
+                <option value="custom">Custom Webhook API</option>
+                <option value="bot">Bot WA Terminal / Railway</option>
+              </select>
+            </div>
+            {waProvider !== 'bot' && (
+              <div>
+                <label className="text-[11px] font-bold text-gray-700 block mb-1">API Token / Key</label>
+                <input
+                  type="password"
+                  value={waToken}
+                  onChange={e => setWaToken(e.target.value)}
+                  placeholder="Masukkan token API..."
+                  className="w-full px-3 py-2 text-xs border border-gray-200 rounded-xl bg-white"
+                />
+              </div>
+            )}
+            {(waProvider === 'wablas' || waProvider === 'custom') && (
+              <div>
+                <label className="text-[11px] font-bold text-gray-700 block mb-1">Server / Webhook URL</label>
+                <input
+                  type="text"
+                  value={waCustomUrl}
+                  onChange={e => setWaCustomUrl(e.target.value)}
+                  placeholder={waProvider === 'wablas' ? 'https://pati.wablas.com' : 'https://...'}
+                  className="w-full px-3 py-2 text-xs border border-gray-200 rounded-xl bg-white"
+                />
+              </div>
+            )}
+          </div>
+          <div className="flex justify-end">
+            <button
+              type="button"
+              disabled={savingConfig}
+              onClick={handleSaveConfig}
+              className="px-4 py-2 rounded-xl bg-blue-700 hover:bg-blue-800 text-white text-xs font-bold cursor-pointer disabled:opacity-50"
+            >
+              {savingConfig ? 'Menyimpan...' : 'Simpan Pengaturan'}
+            </button>
+          </div>
+        </div>
+      )}
 
       {notice && (
         <div
