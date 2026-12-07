@@ -61,6 +61,7 @@ export default function WaBlastManagement() {
   const [announcements, setAnnouncements] = useState<AnnouncementItem[]>([]);
   const [jobs, setJobs] = useState<BlastJob[]>([]);
   const [botStatus, setBotStatus] = useState<BotStatus | null>(null);
+  const [botQr, setBotQr] = useState<string | null>(null);
   const [loading, setLoading] = useState(true);
 
   const [message, setMessage] = useState('');
@@ -81,7 +82,7 @@ export default function WaBlastManagement() {
   const loadAll = async (silent = false) => {
     if (!silent) setLoading(true);
     try {
-      const [{ data: d1 }, { data: d2 }, { data: jobRows }, { data: statusRow }, { data: annRows }, { data: enabledRow }] =
+      const [{ data: d1 }, { data: d2 }, { data: jobRows }, { data: statusRow }, { data: annRows }, { data: enabledRow }, { data: qrRow }] =
         await Promise.all([
           supabaseAdmin.from(KV).select('key,value').like('key', 'congregation:member:%'),
           supabaseAdmin.from(KV).select('key,value').like('key', 'member:%'),
@@ -89,6 +90,7 @@ export default function WaBlastManagement() {
           supabaseAdmin.from(KV).select('value').eq('key', 'wa_blast:bot_status').maybeSingle(),
           supabaseAdmin.from(KV).select('key,value').like('key', 'announcement:%'),
           supabaseAdmin.from(KV).select('value').eq('key', 'wa_blast:bot_enabled').maybeSingle(),
+          supabaseAdmin.from(KV).select('value').eq('key', 'wa_blast:qr').maybeSingle(),
         ]);
 
       const byId = new Map<string, BlastMember>();
@@ -137,6 +139,13 @@ export default function WaBlastManagement() {
 
       if (enabledRow?.value && typeof (enabledRow.value as any).enabled === 'boolean') {
         setBotEnabled((enabledRow.value as any).enabled);
+      }
+
+      if (qrRow?.value && (qrRow.value as any).qr) {
+        const qrAge = Date.now() - new Date((qrRow.value as any).updatedAt || 0).getTime();
+        setBotQr(qrAge < 3 * 60 * 1000 ? (qrRow.value as any).qr : null);
+      } else {
+        setBotQr(null);
       }
 
       const annList: AnnouncementItem[] = (annRows || [])
@@ -373,6 +382,22 @@ export default function WaBlastManagement() {
           </button>
         </div>
       </div>
+
+      {!isBotOnline && botQr && (
+        <div className="bg-amber-50 border border-amber-200 rounded-2xl p-4 sm:p-5 flex flex-col sm:flex-row items-center gap-4">
+          <img
+            src={`https://api.qrserver.com/v1/create-qr-code/?size=180x180&data=${encodeURIComponent(botQr)}`}
+            alt="QR WhatsApp Bot"
+            className="w-36 h-36 rounded-xl border border-amber-300 bg-white p-1.5 shrink-0"
+          />
+          <div className="space-y-1 text-center sm:text-left">
+            <h3 className="text-sm font-bold text-amber-950">Scan QR Code WhatsApp dari Web</h3>
+            <p className="text-xs text-amber-800 leading-relaxed">
+              Buka WhatsApp di HP gereja → ketuk <strong>Perangkat Tertaut (Linked Devices)</strong> → <strong>Tautkan Perangkat</strong> → scan QR di samping untuk menghubungkan Bot WA Anda.
+            </p>
+          </div>
+        </div>
+      )}
 
       {notice && (
         <div

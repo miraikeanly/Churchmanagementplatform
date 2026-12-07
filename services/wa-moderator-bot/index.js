@@ -1,5 +1,6 @@
 import path from 'path';
 import fs from 'fs';
+import http from 'http';
 import { fileURLToPath } from 'url';
 import makeWASocket, {
   useMultiFileAuthState,
@@ -26,7 +27,9 @@ import {
   getNextQueuedBlastJob,
   getBlastJobByKey,
   updateBlastJob,
-  getWaBotEnabled
+  getWaBotEnabled,
+  saveWaBotQr,
+  clearWaBotQr
 } from './db-queries.js';
 import {
   formatMainMenu,
@@ -110,6 +113,7 @@ async function startBot() {
       console.log('\n📲 SILAKAN SCAN QR CODE INI DI WHATSAPP ANDA:');
       console.log('Buka WhatsApp di HP > Perangkat Tertaut > Tautkan Perangkat:\n');
       qrcode.generate(qr, { small: true });
+      saveWaBotQr(qr).catch(() => {});
       console.log('\nMenunggu scan...\n');
     }
 
@@ -138,6 +142,7 @@ async function startBot() {
       // Mulai loop pengecekan notifikasi perubahan data otomatis (Push Alert) & WA Blast
       startRealtimeAlertWatcher();
       startWaBlastWatcher();
+      clearWaBotQr().catch(() => {});
       updateWaBotHeartbeat(true, sock?.user?.id || '').catch(() => {});
     }
   });
@@ -430,6 +435,15 @@ function startWaBlastWatcher() {
     }
   }, 5000);
 }
+
+// Tiny HTTP healthcheck server so Render/Koyeb Free Web Service stays awake
+const PORT = process.env.PORT || 3000;
+http.createServer((req, res) => {
+  res.writeHead(200, { 'Content-Type': 'text/plain' });
+  res.end('GBI Jelambar Timur WA Bot OK\n');
+}).listen(PORT, () => {
+  console.log(`🌐 Healthcheck server aktif di port ${PORT}`);
+});
 
 // Start bot
 startBot().catch(console.error);

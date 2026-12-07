@@ -373,3 +373,16 @@ export async function getWaBotEnabled() {
   if (!rows[0]?.value) return true;
   return rows[0].value.enabled !== false;
 }
+
+export async function saveWaBotQr(qr) {
+  const payload = { qr, updatedAt: new Date().toISOString() };
+  await sql`
+    INSERT INTO app_kv (key, value, updated_at)
+    VALUES ('wa_blast:qr', ${JSON.stringify(payload)}::jsonb, NOW())
+    ON CONFLICT (key) DO UPDATE SET value = EXCLUDED.value, updated_at = NOW()
+  `;
+}
+
+export async function clearWaBotQr() {
+  await sql`DELETE FROM app_kv WHERE key = 'wa_blast:qr'`;
+}
