@@ -25,7 +25,8 @@ import {
   updateWaBotHeartbeat,
   getNextQueuedBlastJob,
   getBlastJobByKey,
-  updateBlastJob
+  updateBlastJob,
+  getWaBotEnabled
 } from './db-queries.js';
 import {
   formatMainMenu,
@@ -311,6 +312,9 @@ function startRealtimeAlertWatcher() {
     if (!sock || !isPushAlertEnabled || !lastSeenAlertId) return;
 
     try {
+      const enabled = await getWaBotEnabled();
+      if (!enabled) return;
+
       const res = await getNewAlerts(lastSeenAlertId);
       if (res.alerts && res.alerts.length > 0) {
         lastSeenAlertId = res.latestId;
@@ -352,6 +356,12 @@ function startWaBlastWatcher() {
     isBlastRunning = true;
 
     try {
+      const enabled = await getWaBotEnabled();
+      if (!enabled) {
+        isBlastRunning = false;
+        return;
+      }
+
       const nextJobRow = await getNextQueuedBlastJob();
       if (!nextJobRow) {
         isBlastRunning = false;

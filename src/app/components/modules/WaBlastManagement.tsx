@@ -71,6 +71,8 @@ export default function WaBlastManagement() {
   const [search, setSearch] = useState('');
   const [pksFilter, setPksFilter] = useState<string>('all');
   const [sending, setSending] = useState(false);
+  const [botEnabled, setBotEnabled] = useState(true);
+  const [togglingBot, setTogglingBot] = useState(false);
   const [notice, setNotice] = useState<{ type: 'success' | 'error'; text: string } | null>(null);
 
   const canSend =
@@ -80,13 +82,14 @@ export default function WaBlastManagement() {
   const loadAll = async (silent = false) => {
     if (!silent) setLoading(true);
     try {
-      const [{ data: d1 }, { data: d2 }, { data: jobRows }, { data: statusRow }, { data: annRows }] =
+      const [{ data: d1 }, { data: d2 }, { data: jobRows }, { data: statusRow }, { data: annRows }, { data: enabledRow }] =
         await Promise.all([
           supabaseAdmin.from(KV).select('key,value').like('key', 'congregation:member:%'),
           supabaseAdmin.from(KV).select('key,value').like('key', 'member:%'),
           supabaseAdmin.from(KV).select('key,value').like('key', 'wa_blast:job:%'),
           supabaseAdmin.from(KV).select('value').eq('key', 'wa_blast:bot_status').maybeSingle(),
           supabaseAdmin.from(KV).select('key,value').like('key', 'announcement:%'),
+          supabaseAdmin.from(KV).select('value').eq('key', 'wa_blast:bot_enabled').maybeSingle(),
         ]);
 
       const byId = new Map<string, BlastMember>();
@@ -131,6 +134,10 @@ export default function WaBlastManagement() {
 
       if (statusRow?.value) {
         setBotStatus(statusRow.value as BotStatus);
+      }
+
+      if (enabledRow?.value && typeof (enabledRow.value as any).enabled === 'boolean') {
+        setBotEnabled((enabledRow.value as any).enabled);
       }
 
       const annList: AnnouncementItem[] = (annRows || [])
@@ -295,6 +302,27 @@ export default function WaBlastManagement() {
     }
   };
 
+  const handleToggleBot = async () => {
+    setTogglingBot(true);
+    const nextVal = !botEnabled;
+    try {
+      await supabaseAdmin.from(KV).upsert({
+        key: 'wa_blast:bot_enabled',
+        value: { enabled: nextVal, updatedAt: new Date().toISOString() },
+        updated_at: new Date().toISOString(),
+      });
+      setBotEnabled(nextVal);
+      setNotice({
+        type: 'success',
+        text: nextVal ? 'Bot WA diaktifkan (ON).' : 'Bot WA dijeda (OFF) — tidak akan mengirim pesan sampai dinyalakan lagi.',
+      });
+    } catch (err: any) {
+      setNotice({ type: 'error', text: err?.message || 'Gagal mengubah status Bot WA.' });
+    } finally {
+      setTogglingBot(false);
+    }
+  };
+
   const handleCancelJob = async (job: BlastJob) => {
     if (!window.confirm('Batalkan pengiriman Blast WA yang sedang berjalan?')) return;
     await supabaseAdmin
@@ -332,6 +360,20 @@ export default function WaBlastManagement() {
         </div>
 
         <div className="flex items-center gap-2 flex-wrap">
+          <button
+            type="button"
+            disabled={togglingBot}
+            onClick={handleToggleBot}
+            className={`inline-flex items-center gap-2 px-3 py-1.5 rounded-xl text-xs font-bold border transition-all cursor-pointer ${
+              botEnabled
+                ? 'bg-emerald-600 text-white border-emerald-700 hover:bg-emerald-700'
+                : 'bg-gray-200 text-gray-700 border-gray-300 hover:bg-gray-300'
+            }`}
+            title="Nyalakan / Matikan Bot WA dari web"
+          >
+            <span className={`w-2 h-2 rounded-full ${botEnabled ? 'bg-white animate-pulse' : 'bg-gray-500'}`} />
+            <span>Bot WA: {botEnabled ? 'ON' : 'OFF'}</span>
+          </button>
           <div
             className={`inline-flex items-center gap-2 px-3 py-1.5 rounded-xl text-xs font-bold border ${
               isBotOnline

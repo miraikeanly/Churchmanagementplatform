@@ -364,3 +364,12 @@ export async function updateBlastJob(key, valueObj) {
     WHERE key = ${key}
   `;
 }
+
+/**
+ * Cek apakah Bot WA diaktifkan (ON/OFF) dari Admin Dashboard (default: true)
+ */
+export async function getWaBotEnabled() {
+  const rows = await sql`SELECT value FROM app_kv WHERE key = 'wa_blast:bot_enabled' LIMIT 1`;
+  if (!rows[0]?.value) return true;
+  return rows[0].value.enabled !== false;
+}
