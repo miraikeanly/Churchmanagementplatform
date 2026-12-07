@@ -670,6 +670,22 @@ export default function WaBlastManagement() {
                     {job.message}
                   </p>
 
+                  {Array.isArray(job.failedItems) && job.failedItems.length > 0 && (
+                    <div className="bg-rose-50/80 border border-rose-200 rounded-lg p-2.5 text-[11px] text-rose-800 space-y-1">
+                      <p className="font-bold">Alasan Gagal:</p>
+                      {job.failedItems.slice(0, 5).map((f, idx) => (
+                        <div key={idx} className="truncate">
+                          • <strong>{f.name}</strong> (+{f.phone}): {f.reason}
+                        </div>
+                      ))}
+                      {job.failedItems.length > 5 && (
+                        <div className="text-rose-600 font-semibold">
+                          +{job.failedItems.length - 5} lainnya...
+                        </div>
+                      )}
+                    </div>
+                  )}
+
                   {(job.status === 'processing' || job.status === 'queued') && (
                     <div className="w-full h-1.5 bg-gray-200 rounded-full overflow-hidden">
                       <div
