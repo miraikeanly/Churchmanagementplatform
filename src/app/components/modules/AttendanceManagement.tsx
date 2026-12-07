@@ -1495,7 +1495,7 @@ function CalendarModal({
                     onClose();
                   }}
                   title={tooltipTitle}
-                  className={`h-14 rounded-xl p-1 flex flex-col items-center justify-between transition-all cursor-pointer border ${
+                  className={`min-h-[60px] rounded-xl p-1 flex flex-col items-center justify-between transition-all cursor-pointer border ${
                     isSelectedDate
                       ? 'bg-blue-600 text-white border-blue-600 shadow-md font-bold'
                       : inSelectedWeek
@@ -1507,15 +1507,38 @@ function CalendarModal({
                 >
                   <span className="text-xs leading-none">{d.dayNum}</span>
                   {count !== undefined ? (
-                    <span
-                      className={`text-[9px] px-1 py-0.5 rounded-full font-bold leading-none ${
-                        isSelectedDate
-                          ? 'bg-white text-blue-700'
-                          : 'bg-emerald-100 text-emerald-800'
-                      }`}
-                    >
-                      {hasSplitCounts ? `${info.pagi}+${info.sore}` : count}
-                    </span>
+                    hasSplitCounts ? (
+                      <div className="flex flex-col items-center gap-0.5 w-full">
+                        <span
+                          className={`text-[8px] px-1.5 py-0.2 rounded-full font-bold leading-tight ${
+                            isSelectedDate
+                              ? 'bg-amber-300 text-amber-950'
+                              : 'bg-amber-100 text-amber-800'
+                          }`}
+                        >
+                          P: {info.pagi}
+                        </span>
+                        <span
+                          className={`text-[8px] px-1.5 py-0.2 rounded-full font-bold leading-tight ${
+                            isSelectedDate
+                              ? 'bg-white text-indigo-800'
+                              : 'bg-indigo-100 text-indigo-800'
+                          }`}
+                        >
+                          S: {info.sore}
+                        </span>
+                      </div>
+                    ) : (
+                      <span
+                        className={`text-[9px] px-1 py-0.5 rounded-full font-bold leading-none ${
+                          isSelectedDate
+                            ? 'bg-white text-blue-700'
+                            : 'bg-emerald-100 text-emerald-800'
+                        }`}
+                      >
+                        {count}
+                      </span>
+                    )
                   ) : d.isSunday ? (
                     <span className="text-[8px] text-gray-300">ibadah</span>
                   ) : (
