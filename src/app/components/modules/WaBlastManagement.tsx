@@ -256,7 +256,17 @@ export default function WaBlastManagement() {
       });
 
       // Trigger direct serverless web send if Cloud API env is configured, otherwise queue for Bot WA
-      const res: any = await api.post('/api/wa-blast/send', { jobId: id }).catch(() => ({ mode: 'queued_for_bot' }));
+      let res: any;
+      try {
+        res = await api.post('/api/wa-blast/send', { jobId: id });
+      } catch (apiErr: any) {
+        setNotice({
+          type: 'error',
+          text: `Gagal menghubungi server WA Blast: ${apiErr?.message || 'Error tidak diketahui'}`,
+        });
+        await loadAll(true);
+        return;
+      }
 
       await trackActivity(
         'CREATE_WA_BLAST',
