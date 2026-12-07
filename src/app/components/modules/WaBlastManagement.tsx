@@ -1,6 +1,5 @@
 import { useState, useEffect, useMemo, useRef } from 'react';
 import { EdgeKV as supabaseAdmin } from '../../../lib/edgeKvClient';
-import { api } from '../../../lib/api';
 import { useAuth } from '../../contexts/AuthContext';
 import { trackActivity } from '../../../lib/auditLogger';
 import {
@@ -262,38 +261,18 @@ export default function WaBlastManagement() {
         value: job,
       });
 
-      // Trigger direct serverless web send if Cloud API env is configured, otherwise queue for Bot WA
-      let res: any;
-      try {
-        res = await api.post('/api/wa-blast/send', { jobId: id });
-      } catch (apiErr: any) {
-        setNotice({
-          type: 'error',
-          text: `Gagal menghubungi server WA Blast: ${apiErr?.message || 'Error tidak diketahui'}`,
-        });
-        await loadAll(true);
-        return;
-      }
-
       await trackActivity(
         'CREATE_WA_BLAST',
         'Pengumuman',
         `Mengirim Blast WA ke ${targetRecipients.length} nomor jemaat`
       );
 
-      if (res?.mode && res.mode !== 'queued_for_bot') {
-        setNotice({
-          type: 'success',
-          text: `Blast WA selesai dikirim langsung dari web! (${res.sentCount || 0} terkirim${res.failedCount ? `, ${res.failedCount} gagal` : ''})`,
-        });
-      } else {
-        setNotice({
-          type: 'success',
-          text: isBotOnline
-            ? `Blast WA ke ${targetRecipients.length} nomor masuk antrean & sedang dikirim otomatis oleh Bot WA!`
-            : `Blast WA ke ${targetRecipients.length} nomor tersimpan di antrean. Akan otomatis terkirim begitu Bot WA aktif (atau atur API Cloud di Pengaturan agar langsung terkirim tanpa terminal).`,
-        });
-      }
+      setNotice({
+        type: 'success',
+        text: isBotOnline
+          ? `Blast WA ke ${targetRecipients.length} nomor masuk antrean & sedang dikirim otomatis oleh Bot WA!`
+          : `Blast WA ke ${targetRecipients.length} nomor tersimpan di antrean. Akan otomatis terkirim begitu Bot WA aktif.`,
+      });
       await loadAll(true);
     } catch (err: any) {
       setNotice({ type: 'error', text: err?.message || 'Gagal membuat antrean Blast WA.' });
